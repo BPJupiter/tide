@@ -7,9 +7,6 @@
 #ifndef WIN32_NET_H
 #define WIN32_NET_H
 
-#include <ws2tcpip.h>
-#pragma comment(lib, "ws2_32")
-
 typedef struct W32_NET_Connection W32_NET_Connection;
 struct W32_NET_Connection
 {

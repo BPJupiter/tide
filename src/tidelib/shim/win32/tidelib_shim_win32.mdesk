@@ -1,0 +1,17 @@
+// Copyright (c) Frances Telfar
+// Licensed under the PolyForm Noncommercial License (https://polyformproject.org/licenses/noncommercial/1.0.0)
+
+@gen
+{
+    @expand(W32_NetworkFunctionSigTable a) `global W32_$(a.name)_Type *tl_w32_$(a.name)_os_true = $(a.name);`
+}
+
+@gen(catchall)
+{
+    @expand(W32_NetworkFunctionSigTable a) `internal $(a.ret) tl_w32_$(a.name)_os_hook($(a.params));`;
+}
+
+@xlist TL_NetworkFunction_XList:
+{
+    @expand(W32_NetworkFunctionSigTable a) `tl_w32_$(a.name)_os_true, tl_w32_$(a.name)_os_hook`
+}

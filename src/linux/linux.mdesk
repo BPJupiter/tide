@@ -35,3 +35,13 @@
   { SIGPWR      sigpwr            30 1   1  "Power failure"}
   { SIGSYS      sigsys            31 1   1  "Bad system call"}
 }
+
+////////////////////////////////
+// Network Function Signature Table
+
+@table(name    category    ret    params)
+LNX_NetworkFunctionSigTable:
+{
+    {send                  Send              ssize_t         "int sockfd, const void *buf, size_t size, int flags"     }
+    {recv                  Recv              ssize_t         "int sockfd, void *buf, size_t size, int flags"           }
+}

@@ -152,3 +152,51 @@ W32_ExceptionSubCodeKindTable:
   { W32_FAST_FAIL_NTDLL_PATCH_FAILED                69 }
   { W32_FAST_FAIL_INVALID_FLS_DATA                  70 }
 }
+
+////////////////////////////////
+// Network Function Signature Table
+
+@table(name    category    ret    params)
+W32_NetworkFunctionSigTable:
+{
+//    {WSAStartup                          foo             foo                                           }
+//
+//    {accept                              foo             foo                                           }
+//    {AcceptEx                            foo             foo                                           }
+//    {WSAAccept                           foo             foo                                           }
+//
+//    {connect                             foo             foo                                           }
+//    {WSAConnect                          foo             foo                                           }
+//    
+    {send                   Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                           }
+//    {sendto                 Send     int  "SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen"                                                                                                     }
+//    {WSASend                Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"     }
+//    {WSASendDisconnect                   foo             foo                                           }
+//    {WSASendTo                           foo             foo                                           }
+//    
+    {recv                   Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                 }
+//    {recvfrom               Recv     int  "SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen"                                                                                                            }
+//    {WSARecv                Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"   }
+//    {WSARecvDisconnect                   foo             foo                                           }
+//    {WSARecvEx                           foo             foo                                           }
+//    {WSARecvFrom                         foo             foo                                           }
+//
+//    {socket                              foo             foo                                           }
+//    {WSASocketA                          foo             foo                                           }
+//    {WSASocketW                          foo             foo                                           }
+//    {select                              foo             foo                                           }
+//    {bind                                foo             foo                                           }
+//    {closesocket                         foo             foo                                           }
+//    
+//    {freeaddrinfo                        foo             foo                                           }
+//    {FreeAddrInfoEx                      foo             foo                                           }
+//    {getaddrinfo                         foo             foo                                           }
+//    {GetAddrInfoExA                      foo             foo                                           }
+//    
+//    {listen                              foo             foo                                           }
+}
+
+@gen(enums)
+{
+    @expand(W32_NetworkFunctionSigTable a) `typedef $(a.ret) W32_$(a.name)_Type($(a.params));`
+}

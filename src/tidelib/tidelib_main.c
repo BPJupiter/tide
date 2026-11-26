@@ -11,33 +11,18 @@
 // Includes
 
 #include "base/base_inc.h"
+#include "win32/win32_inc.h"
 #include "shell/shell_inc.h"
+#include "net/net_inc.h"
 #include "hooks/hooks_inc.h"
+#include "tidelib/tidelib_inc.h"
 
 #include "base/base_inc.c"
+#include "win32/win32_inc.c"
 #include "shell/shell_inc.c"
+#include "net/net_inc.c"
 #include "hooks/hooks_inc.c"
-
-///////////////////
-// Hooks
-
-global BOOL (*TrueTranslateMessage)(const MSG *msg) = TranslateMessage;
-global VOID (*TrueSleep)(DWORD ms) = Sleep;
-
-BOOL
-HookedTranslateMessage(const MSG *msg)
-{
-    //sh_message(0, s("HOOKED!"), s("TranslateMessage"));
-    //MessageBoxA(0, "TranslateMessage", "HOOKED", MB_OK);
-    return TrueTranslateMessage(msg);
-}
-
-VOID
-HookedSleep(DWORD ms)
-{
-    MessageBoxA(0, "Sleep", "HOOKED", MB_OK);
-    TrueSleep(ms);
-}
+#include "tidelib/tidelib_inc.c"
 
 ///////////////////
 // On Load/Unload Points
@@ -45,29 +30,11 @@ HookedSleep(DWORD ms)
 internal void
 library_load_point(void)
 {
-    hk_lib_init();
-    hk_lib_restore_import_table();
-    hk_lib_transaction_begin();
-    {
-        hk_lib_register_all_threads_for_transaction();
-        hk_lib_install_function(&(void *)TrueTranslateMessage, HookedTranslateMessage);
-        hk_lib_install_function(&(void *)TrueSleep, HookedSleep);
-    }
-    bool32 ok = hk_lib_transaction_commit();
-#if 0
-    if(ok)
-    {
-        sh_message(0, s("HOOK"), s("Did it!"));
-    }
-    else
-    {
-        sh_message(0, s("HOOK"), s("Error trying to hook"));
-    }
-#endif
+    tl_load_point();
 }
 
 internal void
 library_unload_point(void)
 {
-    
+    tl_unload_point();
 }

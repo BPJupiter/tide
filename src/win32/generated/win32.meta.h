@@ -52,6 +52,8 @@ W32_ExceptionCodeKind_DirectXDebugLayer,
 W32_ExceptionCodeKind_COUNT,
 } W32_ExceptionCodeKind;
 
+typedef int W32_send_Type(SOCKET s, const char *buf, int len, int flags);
+typedef int W32_recv_Type(SOCKET s, char *buf, int len, int flags);
 C_LINKAGE_BEGIN
 extern u32 w32_exception_code_kind_code_table[38];
 extern String8 w32_exception_code_kind_display_string_table[38];

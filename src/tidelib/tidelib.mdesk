@@ -1,0 +1,67 @@
+// Copyright (c) Frances Telfar
+// Licensed under the PolyForm Noncommercial License (https://polyformproject.org/licenses/noncommercial/1.0.0)
+
+////////////////////
+// Hook Table
+
+@table(name    name_upper    ret    params)
+TL_HookTable:
+{
+    {null      Null          void   "void"                                }
+    {send      Send          void   "void"                                }
+    {recv      Recv          void   "void"                                }
+}
+
+@enum TL_HookKind:
+{
+    @expand(TL_HookTable a) `$(a.name_upper)`,
+    COUNT,
+}
+
+@gen(enums)
+{
+    @expand(TL_HookTable a) `typedef $(a.ret) TL_$(a.name_upper)_Type($(a.params));`
+}
+
+@gen(structs) TL_Hook_Sig:
+{
+    `typedef struct TL_Hook_Sig TL_Hook_Sig;`
+    `struct TL_Hook_Sig`
+    `{`
+        `TL_HookKind kind;`
+        `union`
+        `{`
+            @expand(TL_HookTable a) `TL_$(a.name_upper)_Type *$(a.name);`
+        `} sig;`
+    `};`
+}
+
+//@data(TL_Hook_Sig) tl_hook_table:
+//{
+//    @expand(TL_HookTable a) `{.kind = TL_HookKind_$(a.name_upper), .sig.$(a.name) = tl_$(a.name)_hook}`;
+//}
+
+////////////////////
+// Network Functions
+
+@enum TL_NetworkFunctionKind:
+{
+    Null,
+    @expand(W32_NetworkFunctionSigTable a) `Win32$(a.name)`,
+    @expand(LNX_NetworkFunctionSigTable a) `Linux$(a.name)`,
+    COUNT,
+}
+
+@data(OperatingSystem) tl_network_function_kind_os_table:
+{
+    `OperatingSystem_Null`;
+    @expand(W32_NetworkFunctionSigTable a) `OperatingSystem_Windows`;
+    @expand(LNX_NetworkFunctionSigTable a) `OperatingSystem_Linux`;
+}
+
+@data(TL_HookKind) tl_network_function_kind_hook_kind_table:
+{
+    `TL_HookKind_Null`;
+    @expand(W32_NetworkFunctionSigTable a) `TL_HookKind_$(a.category)`;
+    @expand(LNX_NetworkFunctionSigTable a) `TL_HookKind_$(a.category)`;
+}
