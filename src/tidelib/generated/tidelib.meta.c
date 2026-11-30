@@ -7,19 +7,23 @@
 //- GENERATED CODE
 
 C_LINKAGE_BEGIN
-OperatingSystem tl_network_function_kind_os_table[5] =
+OperatingSystem tl_network_function_kind_os_table[7] =
 {
 OperatingSystem_Null,
+OperatingSystem_Windows,
+OperatingSystem_Windows,
 OperatingSystem_Windows,
 OperatingSystem_Windows,
 OperatingSystem_Linux,
 OperatingSystem_Linux,
 };
 
-TL_HookKind tl_network_function_kind_hook_kind_table[5] =
+TL_HookKind tl_network_function_kind_hook_kind_table[7] =
 {
 TL_HookKind_Null,
 TL_HookKind_Send,
+TL_HookKind_Send,
+TL_HookKind_Recv,
 TL_HookKind_Recv,
 TL_HookKind_Send,
 TL_HookKind_Recv,

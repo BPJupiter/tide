@@ -4,21 +4,35 @@
 #ifndef TIDELIB_CORE_H
 #define TIDELIB_CORE_H
 
+/////////////////////
+// Generated Code
+
+#include "generated/tidelib.meta.h"
+
 ///////////////////////
 // Request Information Bundle
 
 typedef struct TL_Request_Bundle TL_Request_Bundle;
 struct TL_Request_Bundle
 {
+    // @Todo: pre vs. post-processing identifier.
+    TL_NetworkFunctionKind network_function_kind;
+    NET_Protocol protocol;
     NET_Endpoint source_endpoint;
     NET_Endpoint target_endpoint;
-    u64 payload_size;
+    String8 payload;
 };
 
-/////////////////////
-// Generated Code
+////////////////////
+// Core Hook Types
 
-#include "generated/tidelib.meta.h"
+#define TL_CORE_HOOK_FUNCTION_SIG(name) u64 name(TL_Request_Bundle bundle)
+#define TL_CORE_HOOK_FUNCTION_NAME(name) ti_core_hook__##name
+#define TL_CORE_HOOK_FUNCTION_DEF(name) internal TL_CORE_HOOK_FUNCTION_SIG(TL_CORE_HOOK_FUNCTION_NAME(name))
+typedef TL_CORE_HOOK_FUNCTION_SIG(TL_Core_Hook_Function_Type);
+
+////////////////////
+// Shared Ring Buffer
 
 typedef struct TL_Shared_Ring TL_Shared_Ring;
 struct TL_Shared_Ring

@@ -1,0 +1,12 @@
+// Copyright (c) Frances Telfar
+// Licensed under the PolyForm Noncommercial License (https://polyformproject.org/licenses/noncommercial/1.0.0)
+
+@gen(functions)
+{
+    @expand(TL_HookTable a) `TL_CORE_HOOK_FUNCTION_DEF($(a.name));`;
+}
+
+@data(`TL_Core_Hook_Function_Type *`) tl_hook_kind_core_hook_table:
+{
+    @expand(TL_HookTable a) `TL_CORE_HOOK_FUNCTION_NAME($(a.name))`,
+}

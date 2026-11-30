@@ -18,7 +18,7 @@ tl_load_point(void)
     {
         hk_lib_register_all_threads_for_transaction();
 #define X(truefunc, hookfunc) hk_lib_install_function(&(void *)truefunc, hookfunc);
-        TL_NetworkFunction_XList
+        TL_NetworkFunctionHook_XList
 #undef X
     }
     bool32 ok = hk_lib_transaction_commit();

@@ -6,7 +6,13 @@
 
 //- GENERATED CODE
 
-#ifndef TIDELIB_SHIM_META_H
-#define TIDELIB_SHIM_META_H
+C_LINKAGE_BEGIN
+TL_Core_Hook_Function_Type * tl_hook_kind_core_hook_table[3] =
+{
+TL_CORE_HOOK_FUNCTION_NAME(null),
+TL_CORE_HOOK_FUNCTION_NAME(send),
+TL_CORE_HOOK_FUNCTION_NAME(recv),
+};
 
-#endif // TIDELIB_SHIM_META_H
+C_LINKAGE_END
+

@@ -157,7 +157,7 @@ W32_ExceptionSubCodeKindTable:
 // Network Function Signature Table
 
 @table(name    category    ret    params)
-W32_NetworkFunctionSigTable:
+W32_NetworkFunctionTable:
 {
 //    {WSAStartup                          foo             foo                                           }
 //
@@ -169,13 +169,13 @@ W32_NetworkFunctionSigTable:
 //    {WSAConnect                          foo             foo                                           }
 //    
     {send                   Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                           }
-//    {sendto                 Send     int  "SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen"                                                                                                     }
+    {sendto                 Send     int  "SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen"                                                                                                     }
 //    {WSASend                Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"     }
 //    {WSASendDisconnect                   foo             foo                                           }
 //    {WSASendTo                           foo             foo                                           }
 //    
     {recv                   Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                 }
-//    {recvfrom               Recv     int  "SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen"                                                                                                            }
+    {recvfrom               Recv     int  "SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen"                                                                                                            }
 //    {WSARecv                Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"   }
 //    {WSARecvDisconnect                   foo             foo                                           }
 //    {WSARecvEx                           foo             foo                                           }
@@ -198,5 +198,5 @@ W32_NetworkFunctionSigTable:
 
 @gen(enums)
 {
-    @expand(W32_NetworkFunctionSigTable a) `typedef $(a.ret) W32_$(a.name)_Type($(a.params));`
+    @expand(W32_NetworkFunctionTable a) `typedef $(a.ret) W32_$(a.name)_Type($(a.params));`
 }
