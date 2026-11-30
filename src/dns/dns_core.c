@@ -57,7 +57,7 @@ internal DNS_Msg dns_msg_make(Arena *arena, String8 domain, DNS_Type type)
     return msg;
 }
 
-internal String8 dns_msg_header_to_str8(Arena *arena, DNS_Msg_Header h)
+internal String8 dns_string_from_msg_header(Arena *arena, DNS_Msg_Header h)
 {
     Temp scratch = scratch_begin(&arena, 1);
     
@@ -95,6 +95,65 @@ internal String8 dns_msg_header_to_str8(Arena *arena, DNS_Msg_Header h)
     String8 result = str8_serial_end(arena, &sb);
     
     scratch_end(scratch);
+    return result;
+}
+
+internal String8_List
+dns_strings_from_msg_answers(Arena *arena, DNS_Msg *msg)
+{
+    String8_List result = {0};
+    Temp scratch = scratch_begin(0, 0);
+
+    for(u64 i = 0; i < msg->header.answer_count; i += 1)
+    {
+        DNS_RR *answer = &msg->answer[i];
+        
+        NET_Endpoint ep = {0};
+        String8 value = {0};
+        switch(msg->answer[i].type)
+        {
+            default:{}break;
+            case DNS_Type_A:
+            {
+                ep.kind = NET_EndpointKind_IPv4;
+                ep.address.u32[3] = answer->rdata.A.addr;
+                String8 ip_port = net_string_from_endpoint(scratch.arena, ep);
+                u64 colon_pos = str8_find_needle(ip_port, 0, s(":"), 0);
+                value = str8_prefix(ip_port, colon_pos);
+            }break;
+            case DNS_Type_AAAA:
+            {
+                ep.kind = NET_EndpointKind_IPv6;
+                MemoryCopy(&ep.address, &answer->rdata.AAAA.addr, 16);
+                String8 ip_port = net_string_from_endpoint(scratch.arena, ep);
+                u64 colon_pos = str8_find_needle_reverse(ip_port, 0, s("]:"), 0);
+                value = str8_substr(ip_port, r1u64(1, colon_pos));
+            }break;
+            case DNS_Type_PTR:
+            {
+                value = answer->rdata.PTR.ptrdname;
+            }break;
+        }
+        value = str8f(scratch.arena, "%S            %I32u    %S    %S        %S",
+                      answer->name, answer->ttl, dns_string_from_class(answer->class), dns_string_from_type(answer->type), value);
+        str8_list_push(arena, &result, value);
+    }
+
+    scratch_end(scratch);
+    return result;
+}
+
+internal String8_List
+dns_strings_from_msg_nameservers(Arena *arena, DNS_Msg *msg)
+{
+    String8_List result = {0};
+    return result;
+}
+
+internal String8_List
+dns_strings_from_msg_extras(Arena *arena, DNS_Msg *msg)
+{
+    String8_List result = {0};
     return result;
 }
 
@@ -447,7 +506,7 @@ internal DNS_Msg dns_unpack_msg(Arena *arena, String8 wire, bool32 unpack_tcp_le
     {
         u16 total_length = 0;
         cursor += str8_deserial_read_struct(wire, cursor, &total_length);
-        // @TODO verify/do something with this total length. probably.
+        // @Todo: total length verification.
     }
 
     u16 id;

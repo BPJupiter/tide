@@ -68,14 +68,6 @@ struct DNS_Msg {
     DNS_RR *extra;
 };
 
-/////////////////////////
-// Server Structures
-
-typedef struct DNS_Session DNS_Session;
-struct DNS_Session {
-    NET_Session net_session;
-};
-
 ///////////////
 // Constants
 
@@ -112,6 +104,9 @@ struct DNS_Session {
 
 internal DNS_Msg dns_msg_make(Arena *arena, String8 domain, DNS_Type type);
 internal String8 dns_string_from_msg_header(Arena *arena, DNS_Msg_Header h);
+internal String8_List dns_strings_from_msg_answers(Arena *arena, DNS_Msg *msg);
+internal String8_List dns_strings_from_msg_nameservers(Arena *arena, DNS_Msg *msg);
+internal String8_List dns_strings_from_msg_extras(Arena *arena, DNS_Msg *msg);
 
 //////////////////
 // Wire Lengths

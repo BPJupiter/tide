@@ -18,7 +18,7 @@ internal void print_msg_data(DNS_Msg *msg)
 {
     Temp scratch = scratch_begin(0, 0);
 
-    String8 header_string = dns_msg_header_to_str8(scratch.arena, msg->header);
+    String8 header_string = dns_string_from_msg_header(scratch.arena, msg->header);
     fprintf(stderr, "%.*s\n", str8_varg(header_string));
 
     for (u64 i = 0; i < msg->header.answer_count; i++)
@@ -57,8 +57,8 @@ internal void print_msg_data(DNS_Msg *msg)
         }
     }
     scratch_end(scratch);
-}
 
+}
 Test(example_usage_code)
 {
     NET_Session dns_session = net_session_open(0, 0);
