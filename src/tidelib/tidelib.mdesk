@@ -29,6 +29,13 @@ TL_HookTable:
     COUNT,
 }
 
+@enum2string_switch(TL_NetworkFunctionKind)
+tl_string_from_network_function_kind:
+{
+    @expand(W32_NetworkFunctionTable a) `case TL_NetworkFunctionKind_Win32$(a.name):{result = str8_lit("$(a.name)");}break`;
+    @expand(LNX_NetworkFunctionTable a) `case TL_NetworkFunctionKind_Linux$(a.name):{result = str8_lit("$(a.name)");}break`;
+}
+
 @data(OperatingSystem) tl_network_function_kind_os_table:
 {
     `OperatingSystem_Null`;

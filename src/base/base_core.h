@@ -257,6 +257,7 @@
 # if ARCH_X64
 #  define ins_atomic_u128_eval_cond_assign(x,k,c) (bool32)_InterlockedCompareExchange128((__int64 *)(x), ((__int64 *)&(k))[1], ((__int64 *)&(k))[0], (__int64 *)(c))
 #  define ins_atomic_u64_eval(x)                  (u64)__iso_volatile_load64((__int64*)(x))
+// operation -> evaluate
 #  define ins_atomic_u64_inc_eval(x)              _InterlockedIncrement64((__int64 *)(x))
 #  define ins_atomic_u64_dec_eval(x)              _InterlockedDecrement64((__int64 *)(x))
 #  define ins_atomic_u64_eval_assign(x,c)         _InterlockedExchange64((__int64 *)(x), (c))
@@ -271,6 +272,8 @@
 #  define ins_atomic_u8_eval_assign(x,c)          _InterlockedExchange8((char *)(x), (char)(c))
 #  define ins_atomic_u8_or(x,c)                   _InterlockedOr8((char *)(x), (char)(c))
 #  define ins_atomic_u32_or(x,c)                  _InterlockedOr((long *)(x), (long)(c))
+// evaluate -> operation
+#  define ins_atomic_u64_eval_inc(x)              _InterlockedExchangeAdd64((__int64 *)(x), 1)
 # else
 #  error Atomic intrinsics not defined for this compiler / architecture combination.
 # endif
@@ -303,6 +306,23 @@
 # define ins_atomic_ptr_eval(x)                 (void *)ins_atomic_u64_eval((u64 *)x)
 #else
 # error Atomic intrinsics for pointers not defined for this architecture.
+#endif
+
+//////////////////////
+// Cache Line Size
+
+#if ARCH_X64 || ARCH_X86
+# define CACHE_LINE_SIZE 64
+#elif ARCH_ARM64
+# if OS_MAC
+#  define CACHE_LINE_SIZE 128
+# else
+#  define CACHE_LINE_SIZE 64
+# endif
+#endif
+
+#if !defined(CACHE_LINE_SIZE)
+# define CACHE_LINE_SIZE 64
 #endif
 
 //////////////////////////////////

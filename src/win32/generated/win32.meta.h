@@ -53,9 +53,13 @@ W32_ExceptionCodeKind_COUNT,
 } W32_ExceptionCodeKind;
 
 typedef int W32_send_Type(SOCKET s, const char *buf, int len, int flags);
-typedef int W32_sendto_Type(SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen);
+typedef int W32_sendto_Type(SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen);
+typedef int W32_WSASend_Type(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
+typedef int W32_WSASendTo_Type(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
 typedef int W32_recv_Type(SOCKET s, char *buf, int len, int flags);
-typedef int W32_recvfrom_Type(SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen);
+typedef int W32_recvfrom_Type(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen);
+typedef int W32_WSARecv_Type(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
+typedef int W32_WSARecvFrom_Type(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
 C_LINKAGE_BEGIN
 extern u32 w32_exception_code_kind_code_table[38];
 extern String8 w32_exception_code_kind_display_string_table[38];

@@ -98,6 +98,7 @@ internal String8 dns_string_from_msg_header(Arena *arena, DNS_Msg_Header h)
     return result;
 }
 
+#if defined(NET_H)
 internal String8_List
 dns_strings_from_msg_answers(Arena *arena, DNS_Msg *msg)
 {
@@ -156,6 +157,7 @@ dns_strings_from_msg_extras(Arena *arena, DNS_Msg *msg)
     String8_List result = {0};
     return result;
 }
+#endif
 
 //////////////////
 // Wire Lengths
@@ -759,6 +761,7 @@ internal bool32 dns_string_is_name_labels(String8 s)
     return result;
 }
 
+#if defined(NET_H)
 internal String8 dns_inverse_query_name_from_address(Arena *arena, NET_Endpoint endpoint)
 {
     Temp scratch = scratch_begin(&arena, 1);
@@ -780,6 +783,7 @@ internal String8 dns_inverse_query_name_from_address(Arena *arena, NET_Endpoint 
     scratch_end(scratch);
     return result;
 }
+#endif
 
 internal bool32 dns_is_blocked_on_this_network(void)
 {

@@ -168,18 +168,15 @@ W32_NetworkFunctionTable:
 //    {connect                             foo             foo                                           }
 //    {WSAConnect                          foo             foo                                           }
 //    
-    {send                   Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                           }
-    {sendto                 Send     int  "SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen"                                                                                                     }
-//    {WSASend                Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"     }
-//    {WSASendDisconnect                   foo             foo                                           }
-//    {WSASendTo                           foo             foo                                           }
-//    
-    {recv                   Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                 }
-    {recvfrom               Recv     int  "SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen"                                                                                                            }
-//    {WSARecv                Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"   }
-//    {WSARecvDisconnect                   foo             foo                                           }
-//    {WSARecvEx                           foo             foo                                           }
-//    {WSARecvFrom                         foo             foo                                           }
+    {send                 Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                                                             }
+    {sendto               Send     int  "SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen"                                                                                                                                              }
+    {WSASend              Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                       }
+    {WSASendTo            Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"     }
+    
+    {recv                 Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                                                   }
+    {recvfrom             Recv     int  "SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen"                                                                                                                                                     }
+    {WSARecv              Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                    }
+    {WSARecvFrom          Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine" }
 //
 //    {socket                              foo             foo                                           }
 //    {WSASocketA                          foo             foo                                           }

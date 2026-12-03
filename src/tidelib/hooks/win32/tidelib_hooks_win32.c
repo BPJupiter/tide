@@ -10,7 +10,7 @@
 // Socket Helpers
 
 internal NET_Endpoint
-tl_w32_endpoint_from_sockaddr(SOCKADDR *addr)
+tl_w32_endpoint_from_sockaddr(const SOCKADDR *addr)
 {
     NET_Endpoint ep = {0};
     
@@ -36,116 +36,279 @@ tl_w32_endpoint_from_sockaddr(SOCKADDR *addr)
     return ep;    
 }
 
+internal NET_Protocol
+tl_w32_protocol_from_socket(SOCKET s)
+{
+    NET_Protocol result = 0;
+
+    WSAPROTOCOL_INFO info = {0};
+    int len = sizeof(info);
+
+    getsockopt(s, SOL_SOCKET, SO_PROTOCOL_INFO, (char *)&info, &len);
+
+    result = (NET_Protocol_TCP * (info.iProtocol == IPPROTO_TCP) |
+              NET_Protocol_UDP * (info.iProtocol == IPPROTO_UDP));
+    return result;
+}
+
 /////////////////////////
 // Hook, Pack, and Call Into Core Functions
 
 internal int
 tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
     // grab bundle identifiers
-    TL_Request_Bundle request = {0};
-    request.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
-    request.protocol = NET_Protocol_TCP;
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
 
     // extract endpoint information
     SOCKADDR_STORAGE addr = {0};
     int namelen = sizeof(addr);
     int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
-    request.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
     err = getpeername(s, (SOCKADDR *)&addr, &namelen);
-    request.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
  
     // store payload information
-    request.payload.str  = (char *)buf; // @Cleanup: const handling to avoid UB? Also, research whether such UB is material or not.
-    request.payload.size = len;
+    String8 buffer = str8((u8 *)buf, len);
+    str8_list_push(scratch.arena, &bundle.payloads, buffer);
 
-    // flags field unused.
+    // call into core
+    // @Cleanup: given how ubiquitous this is proving to be, we can probably factor it into a small helper function.
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
 
-    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[request.network_function_kind];
-    u64 result = tl_hook_kind_core_hook_table[hook_kind](request);
-
+    // return to program
+    scratch_end(scratch);
     return result;
 }
 
 internal int
-tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen)
+tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
     // grab bundle identifiers
-    TL_Request_Bundle request = {0};
-    request.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
-    request.protocol = NET_Protocol_TCP;
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
 
     // extract endpoint information
-    SOCKADDR_STORAGE addr = {0};
-    int namelen = sizeof(addr);
-    int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
-    request.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
-    request.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)to);
+    MemoryZeroStruct(&bundle.source_endpoint);
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)to);
 
     // store payload information
-    request.payload.str  = (char *)buf; // @Cleanup: const handling
-    request.payload.size = len;
+    String8 buffer = str8((u8 *)buf, len);
+    str8_list_push(scratch.arena, &bundle.payloads, buffer);
 
-    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[request.network_function_kind];
-    u64 result = tl_hook_kind_core_hook_table[hook_kind](request);
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
 
+    // return to program
+    scratch_end(scratch);
     return result;
 }
 
 internal int
 tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
+    // grab bundle identifiers
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
+
+    // extract endpoint information
+    SOCKADDR_STORAGE addr = {0};
+    int namelen = sizeof(addr);
+    int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    err = getpeername(s, (SOCKADDR *)&addr, &namelen);
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+
+    // store payload information
+    for(u64 i = 0; i < dwBufferCount; i += 1)
+    {
+        String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
+        str8_list_push(scratch.arena, &bundle.payloads, buffer);
+    }
+
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
+
+    // return to program
+    scratch_end(scratch);
+    return result;
+}
+
+internal int
+tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+    Temp scratch = scratch_begin(0, 0);
+
+    // grab bundle identifiers
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
+
+    // extract endpoint information
+    MemoryZeroStruct(&bundle.source_endpoint);
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)lpTo);
+
+    // store payload information
+    for(u64 i = 0; i < dwBufferCount; i += 1)
+    {
+        String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
+        str8_list_push(scratch.arena, &bundle.payloads, buffer);
+    }
+
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
+
+    // return to program
+    scratch_end(scratch);
+    return result;
 }
 
 internal int
 tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
     // grab bundle identifiers
-    TL_Request_Bundle request = {0};
-    request.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
-    request.protocol = NET_Protocol_TCP;
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
 
     // extract endpoint information
     SOCKADDR_STORAGE addr = {0};
     int namelen = sizeof(addr);
     int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
-    request.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
     err = getpeername(s, (SOCKADDR *)&addr, &namelen);
-    request.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
-     
-    request.payload.str  = buf;
-    request.payload.size = len;
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
 
-    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[request.network_function_kind];
-    u64 result = tl_hook_kind_core_hook_table[hook_kind](request);
+    // extract payload information
+    String8 buffer = str8(buf, len);
+    str8_list_push(scratch.arena, &bundle.payloads, buffer);
 
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
+
+    // return to program
+    scratch_end(scratch);
     return result;
 }
 
 internal int
-tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen)
+tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
     // grab bundle identifiers
-    TL_Request_Bundle request = {0};
-    request.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
-    request.protocol = NET_Protocol_TCP;
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
 
     // extract endpoint information
     SOCKADDR_STORAGE addr = {0};
     int namelen = sizeof(addr);
     int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
-    request.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
-    // target endpoint can only be known during postprocessing...
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    MemoryZeroStruct(&bundle.target_endpoint);
 
-    // same with payload...
+    // extract payload information
+    String8 buffer = str8(buf, len);
+    str8_list_push(scratch.arena, &bundle.payloads, buffer);
 
-    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[request.network_function_kind];
-    u64 result = tl_hook_kind_core_hook_table[hook_kind](request);
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
 
+    // return to program
+    scratch_end(scratch);
     return result;
 }
 
 internal int
 tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    Temp scratch = scratch_begin(0, 0);
+
+    // grab bundle identifiers
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
+
+    // extract endpoint information
+    SOCKADDR_STORAGE addr = {0};
+    int namelen = sizeof(addr);
+    int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    err = getpeername(s, (SOCKADDR *)&addr, &namelen);
+    bundle.target_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+
+    // extract payload information
+    for(u64 i = 0; i < dwBufferCount; i += 1)
+    {
+        String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
+        str8_list_push(scratch.arena, &bundle.payloads, buffer);
+    }
+
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
+
+    // return to program
+    scratch_end(scratch);
+    return result;
+}
+
+internal int
+tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+    Temp scratch = scratch_begin(0, 0);
+
+    // grab bundle indentifiers
+    TL_Request_Bundle bundle = {0};
+    bundle.socket = (u64)s;
+    bundle.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
+    bundle.protocol = tl_w32_protocol_from_socket(s);
+
+    // extract endpoint information
+    SOCKADDR_STORAGE addr = {0};
+    int namelen = sizeof(addr);
+    int err = getsockname(s, (SOCKADDR *)&addr, &namelen);
+    bundle.source_endpoint = tl_w32_endpoint_from_sockaddr((SOCKADDR *)&addr);
+    MemoryZeroStruct(&bundle.target_endpoint);
+
+    // extract payload information
+    for(u64 i = 0; i < dwBufferCount; i += 1)
+    {
+        String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
+        str8_list_push(scratch.arena, &bundle.payloads, buffer);
+    }
+
+    // call into core
+    TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[bundle.network_function_kind];
+    u64 result = tl_hook_kind_core_hook_table[hook_kind](&bundle);
+
+    // return to program
+    scratch_end(scratch);
+    return result;
 }

@@ -202,7 +202,7 @@ wsa_tcp(void)
         printf("WSASend failed: %d\n", WSAGetLastError());
         goto end;
     }
-    printf("setn %d bytes.\n", bytes_sent);
+    printf("sent %d bytes.\n", bytes_sent);
 
     u8 recv_buf[512] = {0};
     WSABUF wsarecv_buf = {0};
@@ -308,8 +308,20 @@ wsa_udp(void)
 }
 
 internal void
+dns_request_tick(void *params)
+{
+    for(;;)
+    {
+        bsd_udp();
+        sleep_ms(5000);
+    }
+}
+
+internal void
 entry_point(Cmd_Line *cmdline)
 {
+    Temp scratch = scratch_begin(0, 0);
+    
     // bsd API functions
     printf("--- BSD API ---------\n");
     printf(" -- IPv4 --\n");
@@ -325,4 +337,41 @@ entry_point(Cmd_Line *cmdline)
     wsa_tcp();
     printf("  - UDP -\n");
     wsa_udp();
+
+    // launch dns threads
+    printf("--- Launching DNS tick threads ---------\n");
+    Thread *async_threads = 0;
+    u64 lane_broadcast_val = 0;
+    {
+        u64 num_main_threads = 1;
+        u64 num_async_threads = get_system_info()->logical_processor_count;
+        u64 num_main_threads_clamped = Min(num_async_threads, num_main_threads);
+        num_async_threads -= num_main_threads_clamped;
+        String8 num_async_threads_string = cmd_line_string(cmdline, str8_lit("netmule_thread_count"));
+        if(num_async_threads_string.size != 0)
+        {
+            try_u64_from_str8_c_rules(num_async_threads_string, &num_async_threads);
+        }
+        num_async_threads = Max(1, num_async_threads);
+        Barrier barrier = barrier_alloc(num_async_threads);
+        Lane_Ctx *lane_ctxs = push_array(scratch.arena, Lane_Ctx, num_async_threads);
+        async_threads_count = num_async_threads;
+        async_threads = push_array(scratch.arena, Thread, async_threads_count);
+        for EachIndex(idx, num_async_threads)
+        {
+            lane_ctxs[idx].lane_idx = idx;
+            lane_ctxs[idx].lane_count = async_threads_count;
+            lane_ctxs[idx].barrier = barrier;
+            lane_ctxs[idx].broadcast_memory = &lane_broadcast_val;
+            async_threads[idx] = thread_launch(dns_request_tick, &lane_ctxs[idx]);
+        }
+    }
+
+    // busy wait
+    for(;;)
+    {
+        NoOp;
+    }
+
+    scratch_end(scratch);
 }

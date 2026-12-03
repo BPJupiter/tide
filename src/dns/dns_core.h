@@ -104,9 +104,11 @@ struct DNS_Msg {
 
 internal DNS_Msg dns_msg_make(Arena *arena, String8 domain, DNS_Type type);
 internal String8 dns_string_from_msg_header(Arena *arena, DNS_Msg_Header h);
+#if defined(NET_H)
 internal String8_List dns_strings_from_msg_answers(Arena *arena, DNS_Msg *msg);
 internal String8_List dns_strings_from_msg_nameservers(Arena *arena, DNS_Msg *msg);
 internal String8_List dns_strings_from_msg_extras(Arena *arena, DNS_Msg *msg);
+#endif
 
 //////////////////
 // Wire Lengths
@@ -132,7 +134,9 @@ internal String8 dns_canonical_from_string(Arena *arena, String8 s);
 internal String8 dns_name_labels_from_string(Arena *arena, String8 s);
 internal bool32  dns_string_is_name_labels(String8 s);
 
+#if defined(NET_H)
 internal String8 dns_inverse_query_name_from_endpoint(Arena *arena, NET_Endpoint endpoint);
+#endif
 
 //////////////////////////////
 // Network Diagnosis
