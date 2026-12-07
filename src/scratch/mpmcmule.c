@@ -41,10 +41,10 @@ struct AlignType(CACHE_LINE_SIZE) Slot
 typedef struct Queue Queue;
 struct Queue
 {
-    Slot *slots;
-    u64 slot_count;
     AlignType(CACHE_LINE_SIZE) u64 head;
     AlignType(CACHE_LINE_SIZE) u64 tail;
+    u64 slot_count;
+    Slot *slots;
 };
 
 internal void

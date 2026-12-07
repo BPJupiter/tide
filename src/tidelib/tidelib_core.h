@@ -35,12 +35,32 @@ typedef TL_CORE_HOOK_FUNCTION_SIG(TL_Core_Hook_Function_Type);
 ////////////////////
 // Shared Ring Buffer
 
-typedef struct TL_Shared_Ring TL_Shared_Ring;
-struct TL_Shared_Ring
+typedef struct TL_Queue_Slot TL_Queue_Slot;
+struct AlignType(CACHE_LINE_SIZE) TL_Queue_Slot
 {
-    Ring ring;
-    CondVar condvar;
+    u64 turn;
+    TL_Request_Bundle data;
 };
+
+typedef struct TL_Shared_Queue TL_Shared_Queue;
+struct TL_Shared_Queue
+{
+    AlignType(CACHE_LINE_SIZE) u64 head;
+    AlignType(CACHE_LINE_SIZE) u64 tail;
+    u64 slot_count;
+    TL_Request_Bundle *slots;
+};
+
+////////////////////
+// Globals
+
+global TL_Shared_Queue *network_event_queue = 0;
+
+////////////////////
+// Shared Memory Queue Operations
+
+internal void tl_enqueue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
+internal void tl_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
 
 ////////////////////
 // Top-Level Load Point
