@@ -57,6 +57,20 @@ tl_w32_protocol_from_socket(SOCKET s)
 internal int
 tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
 {
+    // HACK(fbt): this was to fix a bug where when an injected process spawned a new thread, hooks in that threads
+    // would attempt to access thread_static context that was now uninitialised as the context is allocated on the heap.
+    // This would cause the program to crash.
+    // This hack is quite verbose as it must occur within the preamble of every hooked function, as that function
+    // may be the first hooked function to be called within a newly spawned thread. A longer term solution to this
+    // problem would be to hook NtCreateThreadEx (and NtCreateThread for posterity) to initialise our custom thread context
+    // within every newly spawned thread. I'm not doing that now as I would like to minimise having to muck with undocumented
+    // kernel functions. It might be worth adding a layer in win32/ that predeclares a bunch of the undocumented kernel structures
+    // to make that process easier when I do have to do it.
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab bundle identifiers
@@ -90,6 +104,11 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
 internal int
 tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab bundle identifiers
@@ -118,6 +137,11 @@ tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADD
 internal int
 tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab bundle identifiers
@@ -153,6 +177,11 @@ tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
 internal int
 tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab bundle identifiers
@@ -184,6 +213,11 @@ tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWOR
 internal int
 tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab bundle identifiers
@@ -216,6 +250,11 @@ tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 internal int
 tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab bundle identifiers
@@ -247,6 +286,11 @@ tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, i
 internal int
 tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab bundle identifiers
@@ -282,6 +326,11 @@ tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
 internal int
 tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab bundle indentifiers
