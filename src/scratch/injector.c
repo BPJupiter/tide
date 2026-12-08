@@ -47,8 +47,10 @@ struct Program_State
 {
     WM_Window os_window;
     R_Handle r_window;
+    UI_State *ui;
     UI_Scroll_Pt2 scroll_pos;
     UI_Event_List ui_events;
+    FNT_Tag font;
     f64 frame_dt;
 };
 
@@ -63,6 +65,8 @@ frame(void)
     ProfBeginFunction();
     bool32 quit = 0;
     Temp scratch = scratch_begin(0, 0);
+
+    ui_select_state(state->ui);
 
     /////////////////
     // get events from the OS
@@ -112,6 +116,7 @@ frame(void)
 
     // grab info
     Rng2f32 window_rect = wm_rect_from_window(state->os_window);
+    dr_begin_frame(fnt_tag_zero());
 
     // build ui
     UI_Scroll_List_Row_Block_Array row_blocks = {0};
@@ -126,8 +131,12 @@ frame(void)
         animation_info.menu_animation_rate    = 1.f;
         animation_info.scroll_animation_rate  = 1.f;
     }
+    
     // begin ui
     ui_begin_build(state->os_window, &state->ui_events, &icon_info, &theme, &animation_info, state->frame_dt, state->frame_dt);
+    ui_push_font(state->font);
+    ui_push_font_size(14.f);
+    ui_push_text_padding(floor_f32(14.f * 0.3f));
 
     Rng1s64 visible_row_rng = {0};
     UI_Scroll_List_Params scroll_list_params = {0};
@@ -147,15 +156,91 @@ frame(void)
                   &visible_row_rng,
                   &scroll_list_sig)
     {
-        UI_Box *row_box = ui_build_box_from_stringf(UI_BoxFlag_Clickable, "row");
+        UI_Box *row_box = ui_build_box_from_stringf(UI_BoxFlag_DrawText|UI_BoxFlag_DrawBorder|UI_BoxFlag_Clickable, "row");
         ui_box_equip_display_string(row_box, s("I'm a box"));
     }
 
     ui_end_build();
-    
-    // begin frame
-    dr_begin_frame(fnt_tag_zero());
+
     DR_Bucket *bucket = dr_bucket_make();
+    DR_BucketScope(bucket)
+    {
+        // draw ui
+        dr_rect(wm_client_rect_from_window(state->os_window), v4f32(0.1f, 0.2f, 0.4f, 1.f), 0, 0, 0);
+        for(UI_Box *box = ui_root_from_state(state->ui); !ui_box_is_nil(box);)
+        {
+            // get recursion
+            UI_Box_Rec rec = ui_box_rec_df_post(box, &ui_nil_box);
+
+            // draw background
+            if(box->flags & UI_BoxFlag_DrawBackground)
+            {
+                Rng2f32 box_bg_rect = r2f32p(box->rect.x0 + box->visual_margin.x,
+                                             box->rect.y0 + box->visual_margin.y,
+                                             box->rect.x1 - box->visual_margin.x,
+                                             box->rect.y1 - box->visual_margin.y);
+
+                // draw background
+                R_Rect2D_Inst *inst = dr_rect(pad_2f32(box_bg_rect, 1.f),
+                                              v4f32(0.2f, 0.2f, 0.2f, 1.f), 0, 0, 1.f);
+            }
+
+            // draw string
+            if(box->flags & UI_BoxFlag_DrawText)
+            {
+                Vec2f32 text_position = ui_box_text_position(box);
+                dr_text(state->font, 14.f, 0, 0,
+                        FNT_RasterFlag_Smooth|FNT_RasterFlag_Hinted,
+                        text_position,
+                        v4f32(0, 0, 0, 1),
+                        box->string);
+            }
+
+            // pop
+            {
+                s32 pop_idx = 0;
+                for(UI_Box *b = box; !ui_box_is_nil(b) && pop_idx <= rec.pop_count; b = b->parent)
+                {
+                    pop_idx += 1;
+                    if(b == box && rec.push_count != 0)
+                    {
+                        continue;
+                    }
+
+                    // pop clips
+                    if(b->flags & UI_BoxFlag_Clip)
+                    {
+                        dr_pop_clip();
+                    }
+
+                    // draw border
+                    if(b->flags & UI_BoxFlag_DrawBorder)
+                    {
+                        Vec4f32 border_color = v4f32(0.f, 0.f, 0.f, 1.f);
+                        Rng2f32 b_border_rect = r2f32p(b->rect.x0 - 1.f + b->visual_margin.x,
+                                                       b->rect.y0 - 1.f + b->visual_margin.y,
+                                                       b->rect.x1 + 1.f - b->visual_margin.x,
+                                                       b->rect.y1 + 1.f - b->visual_margin.y);
+                        R_Rect2D_Inst *inst = dr_rect(b_border_rect, border_color, 0, 1.f, 1.f);
+
+                        // hover effect
+                        if(b->flags & UI_BoxFlag_DrawHotEffects)
+                        {
+                            Vec4f32 color = ui_color_from_tags_key_name(box->tags_key, s("hover"));
+                            if(ui_key_match(b->key, ui_key_zero()) || !ui_key_match(b->key, ui_hot_key()))
+                            {
+                                color.w *= b->hot_t;
+                            }
+                            color.w *= 0.01f;
+                            R_Rect2D_Inst *inst = dr_rect(b_border_rect, color, 1.f, 1.f, 1.f);
+                        }
+                    }
+                }
+            }
+        
+            box = rec.next;
+        }
+    }
     
     r_begin_frame();
     r_window_begin_frame(state->os_window, state->r_window);
@@ -202,6 +287,8 @@ entry_point(Cmd_Line *cmdline)
                                       WM_WindowFlag_UseDefaultPosition,
                                       s("Network Events"));
     state->r_window = r_window_equip(state->os_window);
+    state->ui = ui_state_alloc();
+    state->font = fnt_tag_from_path(s("P:/tide/data/Inconsolata-Regular.ttf"));
     wm_window_first_paint(state->os_window);
 
     // begin execution of child process

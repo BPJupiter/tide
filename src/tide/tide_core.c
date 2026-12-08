@@ -4378,12 +4378,12 @@ internal void ti_window_frame(void)
                     
                     // rjf: get corner radii
                     f32 b_corner_radii[Corner_COUNT] =
-                        {
-                            b->corner_radii[Corner_00]*rounded_corner_amount,
-                            b->corner_radii[Corner_01]*rounded_corner_amount,
-                            b->corner_radii[Corner_10]*rounded_corner_amount,
-                            b->corner_radii[Corner_11]*rounded_corner_amount,
-                        };
+                    {
+                        b->corner_radii[Corner_00]*rounded_corner_amount,
+                        b->corner_radii[Corner_01]*rounded_corner_amount,
+                        b->corner_radii[Corner_10]*rounded_corner_amount,
+                        b->corner_radii[Corner_11]*rounded_corner_amount,
+                    };
                     
                     // rjf: draw border
                     if(b->flags & UI_BoxFlag_DrawBorder)
