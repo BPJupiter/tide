@@ -6,6 +6,12 @@
 
 #include "generated/tidelib.meta.c"
 
+///////////////////
+// Constants
+
+#define TL_SHARED_MEMORY_SIZE Megabytes(1)
+#define TL_SHARED_MEMORY_NAME_PREFIX "tidelib_memory"
+
 ////////////////////
 // Shared Memory Queue Operations
 
@@ -14,11 +20,11 @@ tl_enqueue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
 {
     u64 head = ins_atomic_u64_eval_inc(&queue->head);
     TL_Queue_Slot *slot = &queue->slots[head % queue->slot_count];
-    for(; (head/queue->slot_count)*2 != ins_atomic_64_eval(&slot->turn) ;)
+    for(; (head/queue->slot_count)*2 != ins_atomic_u64_eval(&slot->turn) ;)
     {
         NoOp; // busy wait
     }
-    MemoryCopyStruct(&slot->data, item);
+    MemoryCopyStruct(&slot->data, bundle);
     ins_atomic_u64_eval_assign(&slot->turn, ((head/queue->slot_count)*2) + 1);
 }
 
@@ -27,11 +33,11 @@ tl_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
 {
     u64 tail = ins_atomic_u64_eval_inc(&queue->tail);
     TL_Queue_Slot *slot = &queue->slots[tail % queue->slot_count];
-    for(: ((tail/queue->slot_count)*2) + 1 != ins_atomic_u64_eval(&slot->turn) ;)
+    for(; ((tail/queue->slot_count)*2) + 1 != ins_atomic_u64_eval(&slot->turn) ;)
     {
         NoOp; // busy wait
     }
-    MemoryCopyStruct(item, &slot->data);
+    MemoryCopyStruct(bundle, &slot->data);
     ins_atomic_u64_eval_assign(&slot->turn, ((tail/queue->slot_count)*2) + 2);
 }
 
@@ -41,12 +47,22 @@ tl_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
 internal void
 tl_load_point(void)
 {
-    // initialise
+    Temp scratch = scratch_begin(0, 0);
+    
+    // initialise hooking
     hk_lib_init();
     hk_lib_restore_import_table();
 
+    // open shared memory initialised by parent
+    String8 shared_memory_name = str8f(scratch.arena, TL_SHARED_MEMORY_NAME_PREFIX "_%I32u", get_process_info()->pid);
+    Shared_Memory memory = shared_memory_open(shared_memory_name);
+    void *placeholder = reserve_memory_placeholders(TL_SHARED_MEMORY_SIZE*2, TL_SHARED_MEMORY_SIZE);
+    void *base = shared_memory_view_replace_placeholder(memory, placeholder, r1u64(0, TL_SHARED_MEMORY_SIZE), AccessFlag_Read|AccessFlag_Write);
+    shared_memory_view_replace_placeholder(memory, (void *)((u8 *)placeholder + TL_SHARED_MEMORY_SIZE), r1u64(0, TL_SHARED_MEMORY_SIZE), AccessFlag_Read|AccessFlag_Write);
+
+    network_event_queue = (TL_Shared_Queue *)base;
     
-    
+    // hook network functions
     hk_lib_transaction_begin();
     {
         hk_lib_register_all_threads_for_transaction();
@@ -55,6 +71,8 @@ tl_load_point(void)
 #undef X
     }
     hk_lib_transaction_commit();
+
+    scratch_end(scratch);
 }
 
 internal void

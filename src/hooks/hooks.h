@@ -7,11 +7,23 @@
 #define hk_hook C_LINKAGE
 
 //////////////////////
+// Hooked Process Bundle
+
+typedef struct HK_Process_Info HK_Process_Info;
+struct HK_Process_Info
+{
+    u32 pid;
+    u32 tid;
+    Process process;
+    Thread thread;
+};
+
+//////////////////////
 // Backend functions to be called by the parent (hk_parent_)
 
-hk_hook Process hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, String8 working_directory, String8 dll_name);
-hk_hook Process hk_parent_create_process_with_dlls(String8 application_name, String8 cmd_line, String8 working_directory, String8_List dll_names);
-hk_hook bool32 hk_parent_start_process_with_hooks(Process process);
+hk_hook HK_Process_Info hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, String8 working_directory, String8 dll_name);
+hk_hook HK_Process_Info hk_parent_create_process_with_dlls(String8 application_name, String8 cmd_line, String8 working_directory, String8_List dll_names);
+hk_hook bool32 hk_parent_start_process_with_hooks(HK_Process_Info process);
 
 //////////////////////
 // Backend function to be called by the library (hk_lib_)

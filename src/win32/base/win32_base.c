@@ -328,7 +328,7 @@ internal void *reserve_memory_placeholders(u64 size, u64 block_size)
     }
 
     // split placeholder block into specified block sizes
-    for(u64 offset = 0; offset + block_size > size; offset += block_size)
+    for(u64 offset = 0; offset + block_size < size; offset += block_size)
     {
         if(VirtualFree(base + offset, block_size, MEM_RELEASE|MEM_PRESERVE_PLACEHOLDER) == 0)
         {
@@ -2066,6 +2066,27 @@ internal LONG WINAPI win32_exception_filter(EXCEPTION_POINTERS *exception_ptrs)
 internal char **
 w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc, WCHAR **wargv)
 {
+    // Dynamically load windows functions which are not garuanteed in all SDKs
+    {
+#define X(n) w32_##n##_func = (void*)GetProcAddress(module, Stringify(n));
+        HMODULE module;
+        module = LoadLibraryA("kernel32.dll");
+        W32_KERNEL32_EXT_XLIST
+        FreeLibrary(module);
+
+        module = LoadLibraryA("kernelbase.dll");
+        W32_KERNELBASE_EXT_XLIST
+        FreeLibrary(module);
+
+        if(w32_InitializeSynchronizationBarrier_func == 0)
+        {
+            w32_DeleteSynchronizationBarrier_func = 0;
+            w32_EnterSynchronizationBarrier_func = 0;
+        }
+
+        #undef X
+    }
+
     // Get system info
     SYSTEM_INFO sysinfo = {0};
     GetSystemInfo(&sysinfo);
@@ -2206,27 +2227,6 @@ internal void
 w32_entry_point_caller(int argc, WCHAR **wargv)
 {
     SetUnhandledExceptionFilter(&win32_exception_filter);
-
-    // Dynamically load windows functions which are not garuanteed in all SDKs
-    {
-#define X(n) w32_##n##_func = (void*)GetProcAddress(module, Stringify(n));
-        HMODULE module;
-        module = LoadLibraryA("kernel32.dll");
-        W32_KERNEL32_EXT_XLIST
-        FreeLibrary(module);
-
-        module = LoadLibraryA("kernelbase.dll");
-        W32_KERNELBASE_EXT_XLIST
-        FreeLibrary(module);
-
-        if(w32_InitializeSynchronizationBarrier_func == 0)
-        {
-            w32_DeleteSynchronizationBarrier_func = 0;
-            w32_EnterSynchronizationBarrier_func = 0;
-        }
-
-        #undef X
-    }
 
     // Try to allow large pages if we can
     bool32 large_pages_allowed = 0;

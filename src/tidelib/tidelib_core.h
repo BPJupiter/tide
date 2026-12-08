@@ -35,6 +35,24 @@ typedef TL_CORE_HOOK_FUNCTION_SIG(TL_Core_Hook_Function_Type);
 ////////////////////
 // Shared Ring Buffer
 
+//~ fbt: our shared memory is in the form of a lock-free mpmc queue.
+// we make good use of atomics to achieve this, meaning we care a great
+// deal about cache line alignment for atomic ownership. (The cache line
+// containing data manipulated by an atomic operation is fully owned
+// by the execution thread manipulating it. We therefore align our metadata
+// as well as each slot on a *minimum* alignment of a cache line.)
+//
+//   cache
+//   line
+//   __|__
+//  /     \
+// *-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*
+// | head  | tail  | count | slot1 |  ...  | slotN |
+// *-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*
+// |       metadata        |       data slots      |
+//
+//
+
 typedef struct TL_Queue_Slot TL_Queue_Slot;
 struct AlignType(CACHE_LINE_SIZE) TL_Queue_Slot
 {
@@ -47,8 +65,8 @@ struct TL_Shared_Queue
 {
     AlignType(CACHE_LINE_SIZE) u64 head;
     AlignType(CACHE_LINE_SIZE) u64 tail;
-    u64 slot_count;
-    TL_Request_Bundle *slots;
+    AlignType(CACHE_LINE_SIZE) u64 slot_count;       // probably redundant AlignType
+    AlignType(CACHE_LINE_SIZE) TL_Queue_Slot slots[];
 };
 
 ////////////////////

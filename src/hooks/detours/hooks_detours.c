@@ -44,7 +44,7 @@ hk_dtr_satisfy_single_export_requirement(void)
 /////////////////////////
 // Functions to be called by the parent
 
-hk_hook Process
+hk_hook HK_Process_Info
 hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, String8 working_directory, String8 dll_name)
 {
     // Validate DLL
@@ -68,22 +68,25 @@ hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, St
                                             working_directory.size ? working_directory.str : 0,
                                             &si, &pi, 1, &dll_name.str, 0);
 
-    Process result = {0};
-    result.u64[0] = (u64)pi.hThread;
+    HK_Process_Info result = {0};
+    result.pid            = (u32)pi.dwProcessId;
+    result.tid            = (u32)pi.dwThreadId;
+    result.process.u64[0] = (u64)pi.hProcess;
+    result.thread.u64[0]  = (u64)pi.hThread;
     return result;
 }
 
-hk_hook Process
+hk_hook HK_Process_Info
 hk_parent_create_process_with_dlls(String8 application_name, String8 cmd_line, String8 working_directory, String8_List dll_names)
 {
-    Process result = {0};
+    HK_Process_Info result = {0};
     return result;
 }
 
 hk_hook bool32
-hk_parent_start_process_with_hooks(Process process)
+hk_parent_start_process_with_hooks(HK_Process_Info process)
 {
-    ResumeThread((HANDLE)process.u64[0]);
+    ResumeThread((HANDLE)process.thread.u64[0]);
     return 1;
 }
 
