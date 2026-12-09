@@ -772,215 +772,250 @@ internal void ti_view_ui(Rng2f32 rect)
         // watch view
         else if(str8_match(view_name, str8_lit("watch"), 0))
         {
-            // @Cleanup: this code is really, really terrible. Currently does not add an executable binary when clicking on "add_target"
-            //           in our watch view. Need to fix ASAP!
             Temp scratch = scratch_begin(0, 0);
-            TI_Lister_View_State *lvs = ti_view_state_by_size(sizeof(TI_Lister_View_State));
-
-            // unpack
-            String8 filter   = ti_view_query_input();
-            String8 cmd_name = ti_view_query_cmd();
-            bool32 is_lister           = (cfg_node_child_from_string(view, s("lister")) != &cfg_nil_node);
-            bool32 create_new          = (cfg_node_child_from_string(view, s("create_new")) != &cfg_nil_node);
-            bool32 prefer_single_click = (cfg_node_child_from_string(view, s("activate_with_single_click")) != &cfg_nil_node);
-            f32 row_height_px = ui_top_px_height();
-            s64 visible_rows  = Max(1, (s64)(dim_2f32(rect).y/row_height_px));
-
-            // evaluate query into random-access item array
-            TI_Query_Item_List item_list = ti_query_items_from_string(scratch.arena, expr_string, filter);
-            s64 count = (s64)item_list.count;
-            TI_Query_Item **items = push_array(scratch.arena, TI_Query_Item *, count+1);
+            TI_Font(TI_FontSlot_Code)
             {
-                u64 idx = 0;
-                for (TI_Query_Item *n = item_list.first; n != 0; n = n->next)
+                TI_Lister_View_State *lvs = ti_view_state_by_size(sizeof(TI_Lister_View_State));
+                UI_Scroll_Pt2 scroll_pos = ti_view_scroll_pos();
+                f32 entity_t_hover_rate = ti_setting_bool32_from_name(s("hover_animations")) ? (1 - pow_f32(2, (-60.f * ti_state->frame_dt))) : 1.f;
+
+                ////////////////////////
+                // unpack arguments
+                //
+                f32 row_height_px = ui_top_px_height();
+                s64 num_possible_visible_rows = (s64)(dim_2f32(rect).y/row_height_px);
+                f32 row_string_max_size_px = dim_2f32(rect).x;
+                String8 filter   = ti_view_query_input();
+                Vec4f32 pop_background_rgba = {0};
+                UI_TagF("pop") pop_background_rgba = ui_color_from_name(s("background"));
+                
+                TI_Query_Item_List item_list = ti_query_items_from_string(scratch.arena, expr_string, filter);
+
+                /////////////////////
+                // filter changed? -> reset cursor
+                u64 filter_hash = u64_hash_from_str8(filter);
+                if (filter_hash != lvs->filter_hash)
                 {
-                    items[idx++] = n;
+                    lvs->filter_hash = filter_hash;
+                    lvs->cursor = 0;
                 }
-            }
+                lvs->cursor = Clamp(0, lvs->cursor, item_list.count);
 
-            // filter changed? -> reset cursor
-            u64 filter_hash = u64_hash_from_str8(filter);
-            if (filter_hash != lvs->filter_hash)
-            {
-                lvs->filter_hash = filter_hash;
-                lvs->cursor = 0;
-            }
-            lvs->cursor = Clamp(0, lvs->cursor, count);
+                /////////////////////////
+                // decide if root should be implicit
+                //
+                // "implicit" means -> root is automatically expanded, row depth is 1 less than the
+                // block tree structure would suggest. this would be used if the root is, for instance,
+                // the "collection of all watches", to build a watch window. but this behavior is not
+                // as desirable if we are just using some other expression as the root.
+                //
+                bool32 implicit_root = (cfg_node_child_from_string(cfg_node_from_id(ti_regs()->view), s("explicit_root")) == &cfg_nil_node);
 
-            // consume evnts: accept & navigation
-            bool32 snap_to_cursor = 0;
-            UI_Focus(UI_FocusKind_On)
-                for (UI_Event *evt = 0; ui_is_focus_active() && ui_next_event(&evt);)
-            {
-                bool32 taken = 0;
-                if (is_lister && evt->kind == UI_EventKind_Press && evt->slot == UI_EventActionSlot_Accept)
+                /////////////////////////
+                // decide single click to activate preference
+                //
+                bool32 prefer_single_click_to_activate = (cfg_node_child_from_string(view, s("activate_with_single_click")) != &cfg_nil_node);
+
+                ////////////////////////
+                // process commands @IMPLEMENT_ME
+                //
+#if 0
+                for(TI_Cmd *cmd = 0; ti_next_view_cmd(&cmd);)
                 {
-                    // nothing selected -> creating new? use the typed input. otherwise pick the first row.
-                    if (create_new && lvs->cursor == 0)
+                    TI_CmdKind kind = ti_cmd_kind_from_string(cmd->name);
+                    switch(kind)
                     {
-                        taken = 1;
-                        ti_cmd(TI_CmdKind_CompleteQuery, .file_path = filter);
-                    }
-                    else if (count != 0)
-                    {
-                        taken = ti_query_item_complete(cmd_name, items[Max(lvs->cursor, 1) - 1]);
-                    }
-                }
-                else if (evt->kind == UI_EventKind_Navigate && count != 0)
-                {
-                    s32 dy = (evt->delta_unit == UI_EventDeltaUnit_Whole ?
-                              (evt->delta_2s32.x != 0 ? evt->delta_2s32.x : evt->delta_2s32.y) :
-                              evt->delta_2s32.y);
-                    if (dy != 0)
-                    {
-                        taken = 1;
-                        snap_to_cursor = 1;
-                        switch (evt->delta_unit)
+                        default:{}break;
+                        case TI_CmdKind_Search:
+                        case TI_CmdKind_SearchBackwards:
                         {
-                            default:
-                            case UI_EventDeltaUnit_Char:
+                            vs->query_is_open = 1;
+                        }break;
+                    }
+                }
+#endif
+
+                ///////////////////////////
+                // consume events & perform navigation/edits - calculate state
+                //
+                UI_Scroll_List_Row_Block_Array row_blocks = {0};
+                ProfScope("consume events & perform navigations/edits - calculate state") UI_Focus(UI_FocusKind_On)
+                {
+                    for(UI_Event *event = 0;;)
+                    {
+                        /////////////////////////
+                        // block ranges -> ui row blocks
+                        ProfScope("block ranges -> ui row blocks")
+                        {
+                            UI_Scroll_List_Row_Block_Chunk_List row_block_chunks = {0};
+                            for(TI_Query_Item *n = item_list.first; n != 0; n = n->next)
                             {
-                                lvs->cursor += dy;
-                                if (lvs->cursor < 0)     { lvs->cursor = count; }
-                                if (lvs->cursor > count) { lvs->cursor = 0; }
-                            } break;
-                            case UI_EventDeltaUnit_Word:
-                            case UI_EventDeltaUnit_Line:
-                            case UI_EventDeltaUnit_Page:
-                            {
-                                lvs->cursor += (dy > 0 ? +1 : -1) * Max(1, visible_rows-3);
-                                lvs->cursor = Clamp(1, lvs->cursor, count);
-                            } break;
-                            case UI_EventDeltaUnit_Whole:
-                            {
-                                lvs->cursor = (dy > 0 ? count : 1);
-                            } break;
+                                UI_Scroll_List_Row_Block block = {0};
+                                block.row_count = 1;
+                                block.item_count = 1;
+                                ui_scroll_list_row_block_chunk_list_push(scratch.arena, &row_block_chunks, 256, &block);
+                            }
+                            row_blocks = ui_scroll_list_row_block_array_from_chunk_list(scratch.arena, &row_block_chunks);
+                        }
+
+                        bool32 next_event_good = ui_next_event(&event);
+                        if(!next_event_good && !ui_is_focus_active())
+                        {
+                            break;
+                        }
+                        UI_Event dummy_evt = {0};
+                        UI_Event *evt = &dummy_evt;
+                        if(next_event_good)
+                        {
+                            evt = event;
+                        }
+                        bool32 taken = 0;
+
+                        if(taken && evt != &dummy_evt)
+                        {
+                            ui_eat_event(evt);
                         }
                     }
                 }
-                if (taken) { ui_eat_event(evt); }
-            }
 
-            // scroll container
-            UI_Box *list = &ui_nil_box;
-            UI_WidthFill UI_HeightFill UI_ChildLayoutAxis(Axis2_Y)
-            {
-                list = ui_build_box_from_stringf(UI_BoxFlag_Clip|
-                                                 UI_BoxFlag_Clickable|
-                                                 UI_BoxFlag_AllowOverflowY|
-                                                 UI_BoxFlag_ViewScrollY|
-                                                 UI_BoxFlag_ViewClampY,
-                                                 "###lister_list");
-            }
-
-            // keep cursor row visible
-            if (snap_to_cursor && lvs->cursor != 0)
-            {
-                f32 view_h = dim_2f32(rect).y;
-                f32 y0     = (lvs->cursor-1)*row_height_px;
-                f32 y1     = y0 + row_height_px;
-                f32 off    = list->view_off_target.y;
-                if (y0 < off)             { off = y0; }
-                else if (y1 > off+view_h) { off = y1 - view_h; }
-                list->view_off_target.y = off;
-            }
-
-            // visible window of rows
-            f32 off0 = Min(list->view_off.y, list->view_off_target.y);
-            f32 off1 = Max(list->view_off.y, list->view_off_target.y);
-            s64 first = Max(0, (s64)(off0/row_height_px));
-            s64 opl   = Min(count, (s64)(off1/row_height_px) + visible_rows + 2);
-            first = Min(first, opl);
-
-            // build ui
-            bool32 pressed = 0;
-            UI_Parent(list) TI_Font(TI_FontSlot_Main)
-            {
-                ui_spacer(ui_px(first*row_height_px, 1.f));
-                for (s64 idx = first; idx < opl; idx += 1)
+                ////////////////////
+                // build ui
+                //
+                bool32 pressed = 0;
+                ProfScope("build ui")
                 {
-                    TI_Query_Item *item = items[idx];
-                    u64 item_hash   = u64_hash_from_str8(item->value);
-                    bool32 selected = (lvs->cursor == idx+1);
-                    bool32 is_file  = (item->icon == TI_IconKind_FileOutline || item->icon == TI_IconKind_FolderClosedFilled);
-                    bool32 is_cmd   = ti_query_item_is_cmd(item);
-                    TI_Cmd_Kind_Info *info = ti_cmd_kind_info_from_string(item->value);
-
-                    // row box (odd rows shaded)
-                    UI_Box *row_box = &ui_nil_box;
-                    ui_set_next_pref_width(ui_pct(1, 0));
-                    UI_TagF(idx & 1 ? "alt" : "")
-                        row_box = ui_build_box_from_stringf(UI_BoxFlag_DisableFocusOverlay|((idx & 1) * UI_BoxFlag_DrawBackground),
-                                                            "row_%I64x", item_hash);
-
-                    // icon + name
-                    DR_FStr_List fstrs = {0};
+                    Vec2f32 rect_dim = dim_2f32(rect);
+                    f32 contents_width_px = (rect_dim.x - floor_f32(ui_bottom_font_size()*1.5f));
+                    Rng1s64 visible_row_rng = {0};
+                    UI_Scroll_List_Params scroll_list_params = {0};
                     {
-                        Vec4f32 weak_color = {0};
-                        UI_TagF("weak") weak_color = ui_color_from_name(str8_lit("text"));
-                        DR_FStr_Params icon_params = {ti_font_from_slot(TI_FontSlot_Icons), ti_raster_flags_from_slot(TI_FontSlot_Icons), weak_color, ui_top_font_size()};
-                        DR_FStr_Params name_params = {ui_top_font(), ui_top_text_raster_flags(), ui_color_from_name(str8_lit("text")), ui_top_font_size()};
-                        dr_fstrs_push_new(scratch.arena, &fstrs, &icon_params, ti_icon_kind_text_table[item->icon]);
-                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, str8_lit(" "));
-                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, item->display);
+                        scroll_list_params.flags         = UI_ScrollListFlag_All;
+                        scroll_list_params.row_height_px = row_height_px;
+                        scroll_list_params.dim_px        = rect_dim;
+                        scroll_list_params.cursor_range  = r2s64(v2s64(0, 0), v2s64(0, 0));
+                        scroll_list_params.item_range    = r1s64(0, item_list.count - !!implicit_root);
+                        scroll_list_params.cursor_min_is_empty_selection[Axis2_Y] = 1;
+                        scroll_list_params.row_blocks    = row_blocks;
                     }
+                    UI_BoxFlags disabled_flags = ui_top_flags();
+                    UI_Scroll_List_Signal scroll_list_sig = {0};
+                    UI_Focus(UI_FocusKind_On)
+                        UI_ScrollList(&scroll_list_params, &scroll_pos.y,
+                                      0,
+                                      0,
+                                      &visible_row_rng,
+                                      &scroll_list_sig)
+                        UI_Focus(UI_FocusKind_Null)
+                    {
+                        ui_set_next_pref_height(ui_children_sum(1));
+                        ui_set_next_child_layout_axis(Axis2_Y);
+                        UI_Box *table = ui_build_box_from_string(0, s("table"));
+                        UI_Parent(table)
+                        {
+                            Vec2f32 scroll_list_view_off_px = ui_top_parent()->parent->view_off;
 
-                    // cell params
-                    bool32 single_click = (is_cmd || prefer_single_click);
-                    TI_Cell_Params params = {0};
-                    u64 dummy_cursor = 0;
-                    u64 dummy_mark = 0;
-                    u64 dummy_size = 0;
-                    params.flags                = TI_CellFlag_KeyboardClickable|TI_CellFlag_Button;
-                    params.cursor               = &dummy_cursor;
-                    params.mark                 = &dummy_mark;
-                    params.edit_string_size_out = &dummy_size;
-                    params.meta_fstrs           = fstrs;
-                    params.search_needle        = (is_file ? str8_skip_last_slash(filter) : filter);
-                    if (single_click) { params.flags |= TI_CellFlag_SingleClickActivate; }
-                    if (is_cmd && info->flags & TI_CmdKindFlag_ListInUI)
-                    {
-                        params.flags        |= TI_CellFlag_Bindings;
-                        params.bindings_name = item->value;
-                    }
-                    if (is_cmd && row_height_px > ui_top_font_size()*3.5f)
-                    {
-                        params.description = info->description;
-                    }
+                            ///////////////////////
+                            // build table
+                            //
+                            ProfScope("build table")
+                            {
+                                UI_Key watch_rich_hover_key = ui_key_from_string(ui_active_seed_key(), s("###rich_hover"));
+                                f32 row_y_px = rect.x0;
 
-                    // build cell
-                    UI_Signal sig = {0};
-                    UI_Parent(row_box)
-                        UI_WidthFill UI_HeightFill
-                        UI_FocusHot(selected ? UI_FocusKind_On : UI_FocusKind_Off)
-                        UI_FocusActive(UI_FocusKind_Off)
-                        UI_TagF("implicit")
-                    {
-                        sig = ti_cellf(&params, "###cell_%I64x", item_hash);
-                    }
+                                ///////////////////
+                                // build row box
+                                //
+                                ui_set_next_flags(disabled_flags);
+                                ui_set_next_pref_width(ui_px(contents_width_px, 1.f));
+                                ui_set_next_pref_height(ui_px(row_height_px, 1.f));
+                                UI_Box *row_box = ui_build_box_from_stringf(UI_BoxFlag_Clickable, "row_%I64x", 0xcafe); // @cleanup
 
-                    // interactions
-                    if (!single_click && ui_pressed(sig))
-                    {
-                        lvs->cursor = idx+1;
-                        pressed = 1;
-                    }
-                    if ((!single_click && ui_double_clicked(sig)) ||
-                        (single_click && ui_clicked(sig)) ||
-                        (prefer_single_click && ui_pressed(sig)) ||
-                        (sig.f & UI_SignalFlag_KeyboardPressed))
-                    {
-                        if (!single_click) { ui_kill_action(); }
-                        ti_query_item_complete(cmd_name, item);
+                                s64 cell_x = 0;
+                                f32 cell_x_px = 0;
+                                for(TI_Query_Item *item = item_list.first; item != 0; item = item->next, cell_x += 1)
+                                {
+                                    //////////////////////
+                                    // unpack cell info
+                                    //
+                                    u64 item_hash = u64_hash_from_str8(item->value);
+                                    bool32 is_file = (item->icon == TI_IconKind_FileOutline || item->icon == TI_IconKind_FolderClosedFilled);
+                                    bool32 is_cmd = ti_query_item_is_cmd(item);
+                                    
+                                    TI_Cmd_Kind_Info *info = ti_cmd_kind_info_from_string(item->value);
+
+                                    UI_Box *cell_box = &ui_nil_box;
+                                    //UI_PrefWidth(ui_px(cell_width_px, cell_width_strictness))
+                                    {
+                                        ui_set_next_fixed_height(floor_f32(row_height_px));
+                                        cell_box = ui_build_box_from_stringf(UI_BoxFlag_DrawSideLeft, "cell_%I64x", item_hash);
+                                    }
+
+                                    //////////////////
+                                    // fstrs
+                                    DR_FStr_List fstrs = {0};
+                                    {
+                                        Vec4f32 weak_color = {0};
+                                        UI_TagF("weak") weak_color = ui_color_from_name(s("text"));
+                                        DR_FStr_Params icon_params = {ti_font_from_slot(TI_FontSlot_Icons), ti_raster_flags_from_slot(TI_FontSlot_Icons), weak_color, ui_top_font_size()};
+                                        DR_FStr_Params name_params = {ui_top_font(), ui_top_text_raster_flags(), ui_color_from_name(s("text")), ui_top_font_size()};
+                                        dr_fstrs_push_new(scratch.arena, &fstrs, &icon_params, ti_icon_kind_text_table[item->icon]);
+                                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, s(" "));
+                                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, item->display);
+                                    }
+
+                                    ////////////////////
+                                    // build cell parameters
+                                    TI_Cell_Params params = {0};
+                                    u64 dummy_cursor = 0;
+                                    u64 dummy_mark = 0;
+                                    u64 dummy_size = 0;
+                                    params.flags = TI_CellFlag_KeyboardClickable|TI_CellFlag_Button;
+                                    params.cursor = &dummy_cursor;
+                                    params.mark   = &dummy_mark;
+                                    params.edit_string_size_out = &dummy_size;
+                                    params.meta_fstrs = fstrs;
+                                    params.search_needle = (is_file ? str8_skip_last_slash(filter) : filter);
+                                    if(prefer_single_click_to_activate)
+                                    {
+                                        params.flags |= TI_CellFlag_SingleClickActivate;
+                                    }
+                                    if(is_cmd && info->flags & TI_CmdKindFlag_ListInUI)
+                                    {
+                                        params.flags |= TI_CellFlag_Bindings;
+                                        params.bindings_name = item->value;
+                                    }
+                                    if(is_cmd && row_height_px > ui_top_font_size()*3.5f)
+                                    {
+                                        params.description = info->description;
+                                    }
+
+                                    ////////////////////////
+                                    // build cell contents
+                                    //
+                                    String8 ghost_text = {0};
+                                    UI_Signal sig = {0};
+                                    ProfScope("build cell contents")
+                                        UI_Parent(cell_box)
+                                        //UI_FocusHot(cell_selected ? UI_FocusKind_On : UI_FocusKind_Off)
+                                        TI_Font(TI_FontSlot_Code)
+                                        UI_TagF("weak")
+                                    {
+                                        sig = ti_cellf(&params, "%S###%I64x_row_%I64x", ghost_text, cell_x, item_hash);
+                                    }
+
+                                    //////////////////
+                                    // handle interactions
+                                    //
+                                    {
+                                    }
+
+                                    
+                                }
+                            }
+                        }
                     }
                 }
-                ui_spacer(ui_px((count-opl)*row_height_px, 1.f));
             }
-            ui_signal_from_box(list);
-
-            if (pressed) { ti_cmd(TI_CmdKind_FocusPanel); }
-            vs->contents_are_focused = 0;
-            scratch_end(scratch);
         }
 
         ///////////////////////
