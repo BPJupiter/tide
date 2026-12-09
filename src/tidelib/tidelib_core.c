@@ -41,6 +41,63 @@ tl_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
     ins_atomic_u64_eval_assign(&slot->turn, ((tail/queue->slot_count)*2) + 2);
 }
 
+internal bool32
+tl_try_enqueue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
+{
+    u64 head = ins_atomic_u64_eval(&queue->head);
+    for(;;)
+    {
+        TL_Queue_Slot *slot = &queue->slots[head % queue->slot_count];
+        if((head/queue->slot_count)*2 == ins_atomic_u64_eval(&slot->turn))
+        {
+            if(head == ins_atomic_u64_eval_cond_assign(&queue->head, head+1, head))
+            {
+                MemoryCopyStruct(&slot->data, bundle);
+                ins_atomic_u64_eval_assign(&slot->turn, ((head/queue->slot_count)*2) + 1);
+                return 1;
+            }
+        }
+        else
+        {
+            u64 prev_head = head;
+            head = ins_atomic_u64_eval(&queue->head);
+            if(head == prev_head)
+            {
+                return 0;
+            }
+        }
+    }
+}
+
+internal bool32
+tl_try_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle)
+{
+    u64 tail = ins_atomic_u64_eval(&queue->tail);
+    for(;;)
+    {
+        TL_Queue_Slot *slot = &queue->slots[tail % queue->slot_count];
+        if(((tail/queue->slot_count)*2) + 1 == ins_atomic_u64_eval(&slot->turn))
+        {
+            if(tail == ins_atomic_u64_eval_cond_assign(&queue->tail, tail+1, tail))
+            {
+                MemoryCopyStruct(bundle, &slot->data);
+                ins_atomic_u64_eval_assign(&slot->turn, ((tail/queue->slot_count)*2) + 2);
+                return 1;
+            }
+        }
+        else
+        {
+            u64 prev_tail = tail;
+            tail = ins_atomic_u64_eval(&queue->tail);
+            if(tail == prev_tail)
+            {
+                return 0;
+            }
+        }
+    }
+}
+
+
 ///////////////////
 // On Load/Unload Points
 

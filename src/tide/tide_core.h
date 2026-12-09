@@ -529,6 +529,7 @@ internal String8 ti_name_from_cfg(CFG_Node *cfg);
 internal String8 ti_label_from_cfg(CFG_Node *cfg);
 internal String8 ti_expr_from_cfg(CFG_Node *cfg);
 internal String8 ti_path_from_cfg(CFG_Node *cfg);
+internal M_Target ti_target_from_cfg(Arena *arena, CFG_Node *cfg);
 
 internal String8 ti_default_setting_from_names(String8 schema_name, String8 setting_name);
 internal String8 ti_setting_from_name(String8 name);

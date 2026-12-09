@@ -220,6 +220,22 @@ internal String8 ti_path_from_cfg(CFG_Node *cfg)
     return result;
 }
 
+internal M_Target
+ti_target_from_cfg(Arena *arena, CFG_Node *cfg)
+{
+    M_Target target = {0};
+    target.exe                   = cfg_node_child_from_string(cfg, s("executable"))->first->string;
+    target.args                  = cfg_node_child_from_string(cfg, s("arguments"))->first->string;
+    target.working_directory     = cfg_node_child_from_string(cfg, s("working_directory"))->first->string;
+    target.stdout_path           = cfg_node_child_from_string(cfg, s("stdout_path"))->first->string;
+    target.stderr_path           = cfg_node_child_from_string(cfg, s("stderr_path"))->first->string;
+    target.stdin_path            = cfg_node_child_from_string(cfg, s("stdin_path"))->first->string;
+    u64 measure_u64 = 0;
+    try_u64_from_str8_c_rules(cfg_node_child_from_string(cfg, s("debug_subprocesses"))->first->string, &measure_u64);
+    target.measure_subprocesses  = !!measure_u64;
+    return target;
+}
+
 internal String8 ti_default_setting_from_names(String8 schema_name, String8 setting_name)
 {
     String8 result = {0};
@@ -7931,6 +7947,31 @@ internal void ti_frame(void)
                 }
             }
         }
+
+        //////////////////////
+        // gather targets
+        //
+        M_Target_Array targets = {0};
+        ProfScope("gather targets")
+        {
+            CFG_Node_Ptr_List target_cfgs = cfg_node_top_level_list_from_string(scratch.arena, s("target"));
+            targets.count = target_cfgs.count;
+            targets.v = push_array(scratch.arena, M_Target, targets.count);
+            u64 idx = 0;
+            for(CFG_Node_Ptr_Node *n = target_cfgs.first; n != 0; n = n->next)
+            {
+                CFG_Node *src = n->v;
+                bool32 src_is_disabled = ti_disabled_from_cfg(src);
+                if(src_is_disabled)
+                {
+                    targets.count -= 1;
+                    continue;
+                }
+                targets.v[idx] = ti_target_from_cfg(scratch.arena, src);
+                idx += 1;
+            }
+        }
+        
 
         //////////////
         // tick measurement engine

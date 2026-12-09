@@ -79,6 +79,8 @@ global TL_Shared_Queue *network_event_queue = 0;
 
 internal void tl_enqueue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
 internal void tl_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
+internal bool32 tl_try_enqueue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
+internal bool32 tl_try_dequeue(TL_Shared_Queue *queue, TL_Request_Bundle *bundle);
 
 ////////////////////
 // Top-Level Load Point

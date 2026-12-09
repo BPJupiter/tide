@@ -39,22 +39,47 @@
 #define SCREEN_WIDTH 1600
 #define SCREEN_HEIGHT 900
 
+#define BACKGROUND_COLOR     v4f32(0.02f, 0.04f, 0.12f, 1.f)
+#define BOX_BACKGROUND_COLOR v4f32(0.1f, 0.1f, 0.1f, 1.f)
+#define DROP_SHADOW_COLOR    v4f32(0.1f, 0.01f, 0.01f, 1.f)
+#define TEXT_COLOR           v4f32(0.9f, 0.9f, 0.9f, 1.f)
+
 /////////////
 // Globals
+
+typedef struct Event_Node Event_Node;
+struct Event_Node
+{
+    Event_Node *next;
+    TL_Request_Bundle bundle;
+};
+
+typedef struct Event_List Event_List;
+struct Event_List
+{
+    Event_Node *first;
+    Event_Node *last;
+    u64 count;
+};
 
 typedef struct Program_State Program_State;
 struct Program_State
 {
     WM_Window os_window;
     R_Handle r_window;
+    DR_Bucket *draw_bucket;
     UI_State *ui;
     UI_Scroll_Pt2 scroll_pos;
     UI_Event_List ui_events;
     FNT_Tag font;
+    f32 font_size;
     f64 frame_dt;
+
+    Arena *event_arena;
+    Event_List events;
 };
 
-global Program_State *state = 0;
+global Program_State *pstate = 0;
 
 //////////////////////////
 // Per-Frame Entry Point
@@ -65,8 +90,6 @@ frame(void)
     ProfBeginFunction();
     bool32 quit = 0;
     Temp scratch = scratch_begin(0, 0);
-
-    ui_select_state(state->ui);
 
     /////////////////
     // get events from the OS
@@ -79,7 +102,7 @@ frame(void)
 
     ////////////////////
     // target hz -> delta time
-    state->frame_dt = 1.f / target_hz;
+    pstate->frame_dt = 1.f / target_hz;
 
     ///////////////////
     // consume events
@@ -110,16 +133,27 @@ frame(void)
         ui_event.pos          = wm_event->pos;
         ui_event.delta_2f32   = wm_event->delta;
         ui_event.timestamp_us = wm_event->timestamp_us;
-        ui_event_list_push(scratch.arena, &state->ui_events, &ui_event);
+        ui_event_list_push(scratch.arena, &pstate->ui_events, &ui_event);
     }
 
+    dr_begin_frame(pstate->font);
+    ui_select_state(pstate->ui);
 
-    // grab info
-    Rng2f32 window_rect = wm_rect_from_window(state->os_window);
-    dr_begin_frame(fnt_tag_zero());
+    /////////////////////
+    // gather events
+    //
+    Event_Node *try = push_array(scratch.arena, Event_Node, 1);
+    for(;tl_try_dequeue(network_event_queue, &try->bundle);)
+    {
+        Event_Node *event = push_array(pstate->event_arena, Event_Node, 1);
+        MemoryCopyStruct(event, try);
+        SLLQueuePush(pstate->events.first, pstate->events.last, event);
+    }
+    
 
-    // build ui
-    UI_Scroll_List_Row_Block_Array row_blocks = {0};
+    //////////////
+    // begin ui
+
     UI_Icon_Info icon_info = {0};
     UI_Theme theme = {0};
     UI_Animation_Info animation_info = {0};
@@ -132,45 +166,48 @@ frame(void)
         animation_info.scroll_animation_rate  = 1.f;
     }
     
-    // begin ui
-    ui_begin_build(state->os_window, &state->ui_events, &icon_info, &theme, &animation_info, state->frame_dt, state->frame_dt);
-    ui_push_font(state->font);
-    ui_push_font_size(14.f);
-    ui_push_text_padding(floor_f32(14.f * 0.3f));
+    ui_begin_build(pstate->os_window, &pstate->ui_events, &icon_info, &theme, &animation_info, pstate->frame_dt, pstate->frame_dt);
+    ui_push_font(pstate->font);
+    ui_push_font_size(pstate->font_size);
+    ui_push_text_padding(floor_f32(pstate->font_size * 0.3f));
+    
+    //////////////
+    // build UI
+    
+    Rng2f32 window_rect = wm_rect_from_window(pstate->os_window);
 
-    Rng1s64 visible_row_rng = {0};
-    UI_Scroll_List_Params scroll_list_params = {0};
+    ui_set_next_flags(UI_BoxFlag_ViewScrollY|UI_BoxFlag_AllowOverflowY|UI_BoxFlag_ViewClamp);
+    UI_PaneF(r2f32p(30, 30, 30+ui_top_font_size()*100, ui_top_font_size()*60), "###ctx_dev_menu")
     {
-        scroll_list_params.flags         = UI_ScrollListFlag_All;
-        scroll_list_params.row_height_px = 20.f;
-        scroll_list_params.dim_px        = dim_2f32(window_rect);
-        scroll_list_params.cursor_range  = r2s64(v2s64(0, 0), v2s64(0, 0));
-        scroll_list_params.item_range    = r1s64(0, 10);
-        scroll_list_params.cursor_min_is_empty_selection[Axis2_Y] = 1;
-        scroll_list_params.row_blocks    = row_blocks;
-    }
-    UI_Scroll_List_Signal scroll_list_sig = {0};
-    UI_ScrollList(&scroll_list_params, &state->scroll_pos.y,
-                  0,
-                  0,
-                  &visible_row_rng,
-                  &scroll_list_sig)
-    {
-        UI_Box *row_box = ui_build_box_from_stringf(UI_BoxFlag_DrawText|UI_BoxFlag_DrawBorder|UI_BoxFlag_Clickable, "row");
-        ui_box_equip_display_string(row_box, s("I'm a box"));
+        for(Event_Node *event = pstate->events.first; event != 0; event = event->next)
+        {
+            ui_labelf("network function: %S", tl_string_from_network_function_kind(event->bundle.network_function_kind));
+        }
     }
 
     ui_end_build();
 
-    DR_Bucket *bucket = dr_bucket_make();
-    DR_BucketScope(bucket)
+    /////////////////
+    // draw UI
+    //
+    pstate->draw_bucket = dr_bucket_make();
+    DR_BucketScope(pstate->draw_bucket)
     {
-        // draw ui
-        dr_rect(wm_client_rect_from_window(state->os_window), v4f32(0.1f, 0.2f, 0.4f, 1.f), 0, 0, 0);
-        for(UI_Box *box = ui_root_from_state(state->ui); !ui_box_is_nil(box);)
+        // fill background color
+        dr_rect(wm_client_rect_from_window(pstate->os_window), BACKGROUND_COLOR, 0, 0, 0);
+
+        // recurse & draw
+        for(UI_Box *box = ui_root_from_state(pstate->ui); !ui_box_is_nil(box);)
         {
             // get recursion
             UI_Box_Rec rec = ui_box_rec_df_post(box, &ui_nil_box);
+
+            // draw drop shadow
+            if(box->flags & UI_BoxFlag_DrawDropShadow)
+            {
+                Rng2f32 drop_shadow_rect = shift_2f32(pad_2f32(box->rect, 8), v2f32(4, 4));
+                R_Rect2D_Inst *inst = dr_rect(drop_shadow_rect, DROP_SHADOW_COLOR, 0.8f, 0, 8.f);
+            }
 
             // draw background
             if(box->flags & UI_BoxFlag_DrawBackground)
@@ -182,18 +219,30 @@ frame(void)
 
                 // draw background
                 R_Rect2D_Inst *inst = dr_rect(pad_2f32(box_bg_rect, 1.f),
-                                              v4f32(0.2f, 0.2f, 0.2f, 1.f), 0, 0, 1.f);
+                                              BOX_BACKGROUND_COLOR, 0, 0, 1.f);
             }
 
             // draw string
             if(box->flags & UI_BoxFlag_DrawText)
             {
                 Vec2f32 text_position = ui_box_text_position(box);
-                dr_text(state->font, 14.f, 0, 0,
+                dr_text(pstate->font, 14.f, 0, 0,
                         FNT_RasterFlag_Smooth|FNT_RasterFlag_Hinted,
                         text_position,
-                        v4f32(0, 0, 0, 1),
+                        TEXT_COLOR,
                         box->string);
+            }
+
+            // push clip
+            if(box->flags & UI_BoxFlag_Clip)
+            {
+                Rng2f32 top_clip = dr_top_clip();
+                Rng2f32 new_clip = pad_2f32(box->rect, -1);
+                if(top_clip.x1 != 0 || top_clip.y1 != 0)
+                {
+                    new_clip = intersect_2f32(new_clip, top_clip);
+                }
+                dr_push_clip(new_clip);
             }
 
             // pop
@@ -243,9 +292,9 @@ frame(void)
     }
     
     r_begin_frame();
-    r_window_begin_frame(state->os_window, state->r_window);
-    dr_submit_bucket(state->os_window, state->r_window, bucket);
-    r_window_end_frame(state->os_window, state->r_window);
+    r_window_begin_frame(pstate->os_window, pstate->r_window);
+    dr_submit_bucket(pstate->os_window, pstate->r_window, pstate->draw_bucket);
+    r_window_end_frame(pstate->os_window, pstate->r_window);
     r_end_frame();
 
     return quit;
@@ -269,7 +318,6 @@ entry_point(Cmd_Line *cmdline)
 
     // initialise shared memory
     String8 shared_memory_name = str8f(scratch.arena, TL_SHARED_MEMORY_NAME_PREFIX "_%I32u", process.pid);
-
     Shared_Memory memory = shared_memory_alloc(TL_SHARED_MEMORY_SIZE, shared_memory_name);
     void *placeholder = reserve_memory_placeholders(TL_SHARED_MEMORY_SIZE*2, TL_SHARED_MEMORY_SIZE);
     void *base = shared_memory_view_replace_placeholder(memory, placeholder, r1u64(0, TL_SHARED_MEMORY_SIZE), AccessFlag_Read|AccessFlag_Write);
@@ -282,15 +330,19 @@ entry_point(Cmd_Line *cmdline)
 
     // initialise graphical state and create window
     Arena *arena = arena_alloc();
-    state = push_array(arena, Program_State, 1);
-    state->os_window = wm_window_open(r2f32p(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
+    pstate = push_array(arena, Program_State, 1);
+    pstate->event_arena = arena_alloc();
+    pstate->os_window = wm_window_open(r2f32p(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
                                       WM_WindowFlag_UseDefaultPosition,
                                       s("Network Events"));
-    state->r_window = r_window_equip(state->os_window);
-    state->ui = ui_state_alloc();
-    state->font = fnt_tag_from_path(s("P:/tide/data/Inconsolata-Regular.ttf"));
-    wm_window_first_paint(state->os_window);
+    pstate->r_window = r_window_equip(pstate->os_window);
+    pstate->ui = ui_state_alloc();
+    pstate->font = fnt_tag_from_path(s("P:/tide/data/Inconsolata-Regular.ttf"));
+    pstate->font_size = 16.f;
 
+    // first paint
+    wm_window_first_paint(pstate->os_window);
+    
     // begin execution of child process
     hk_parent_start_process_with_hooks(process);
 

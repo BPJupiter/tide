@@ -338,6 +338,9 @@ entry_point(Cmd_Line *cmdline)
     printf("  - UDP -\n");
     wsa_udp();
 
+    wsa_tcp();
+    wsa_udp();
+
     // launch dns threads
     printf("--- Launching DNS tick threads ---------\n");
     Thread *async_threads = 0;
