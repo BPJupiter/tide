@@ -5,7 +5,7 @@
 #define TIDE_H
 
 #include "tide_core.h"
-#include "tide_query.h"
+#include "tide_viz.h"
 #include "tide_widgets.h"
 #include "tide_views.h"
 

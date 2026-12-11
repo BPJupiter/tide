@@ -438,7 +438,7 @@ internal CFG_Node *ti_immediate_cfg_from_keyf(char *fmt, ...)
 
 // eval <-> file path
 
-internal String8 ti_file_path_from_eval_string(Arena *arena, String8 string)
+internal String8 ti_file_path_from_eval_string(Arena *arena, String8 string) // @cleanup name
 {
     String8 result = {0};
     {
@@ -545,6 +545,7 @@ internal TI_View_State *ti_view_state_from_cfg(CFG_Node *cfg)
         view_state->cfg_id = id;
         view_state->arena = arena_alloc();
         view_state->arena_reset_pos = arena_pos(view_state->arena);
+        view_state->viz_view = ti_viz_view_alloc();
     }
     if (view_state != &ti_nil_view_state)
     {
@@ -553,6 +554,23 @@ internal TI_View_State *ti_view_state_from_cfg(CFG_Node *cfg)
     ti_state->view_state_last_accessed = view_state;
     ti_state->view_state_last_accessed_id = id;
     return view_state;
+}
+
+typedef struct TI_Watch_Row_Extras_Draw_Data TI_Watch_Row_Extras_Draw_Data;
+struct TI_Watch_Row_Extras_Draw_Data
+{
+    bool32 breaks_from_prev;
+};
+
+internal UI_BOX_CUSTOM_DRAW(ti_watch_row_extras_custom_draw)
+{
+    TI_Watch_Row_Extras_Draw_Data *draw_data = (TI_Watch_Row_Extras_Draw_Data *)user_data;
+    if(draw_data->breaks_from_prev) DR_ClipScope(intersect_2f32(dr_top_clip(), box->rect))
+    {
+        Vec4f32 shadow_color = ui_color_from_name(s("drop_shadow"));
+        R_Rect2D_Inst *inst = dr_rect(r2f32p(box->rect.x0, box->rect.y0, box->rect.x1, (box->rect.y0+box->rect.y1)/2), shadow_color, 0, 0, 0);
+        inst->colors[Corner_01] = inst->colors[Corner_11] = v4f32(0, 0, 0, 0);
+    }
 }
 
 internal void ti_view_ui(Rng2f32 rect)
@@ -775,31 +793,52 @@ internal void ti_view_ui(Rng2f32 rect)
             Temp scratch = scratch_begin(0, 0);
             TI_Font(TI_FontSlot_Code)
             {
-                TI_Lister_View_State *lvs = ti_view_state_by_size(sizeof(TI_Lister_View_State));
+                if(expr_string.size == 0)
+                {
+                    expr_string = str8f(scratch.arena, "query:config.%I64x.watch_expressions", ti_regs()->view);
+                }
+                TI_Query_Eval_List evals = ti_query_evals_from_string(scratch.arena, expr_string);
+                TI_Watch_View_State *ewv = ti_view_state_by_size(sizeof(TI_Watch_View_State));
                 UI_Scroll_Pt2 scroll_pos = ti_view_scroll_pos();
                 f32 entity_t_hover_rate = ti_setting_bool32_from_name(s("hover_animations")) ? (1 - pow_f32(2, (-60.f * ti_state->frame_dt))) : 1.f;
+                bool32 is_first_frame = 0;
+                if(ewv->initialized == 0)
+                {
+                    is_first_frame = 1;
+                    ewv->initialized = 1;
+                    ewv->filter_arena = ti_push_view_arena();
+                    ewv->text_edit_arena = ti_push_view_arena();
+                }
 
                 ////////////////////////
                 // unpack arguments
                 //
+                bool32 is_autocomplete = cfg_node_child_from_string(view, s("autocomplete")) != &cfg_nil_node;
+                TI_Viz_View *query_view = ti_view_viz_view(); // @implement
                 f32 row_height_px = ui_top_px_height();
                 s64 num_possible_visible_rows = (s64)(dim_2f32(rect).y/row_height_px);
                 f32 row_string_max_size_px = dim_2f32(rect).x;
+                TI_VizStringFlags string_flags = TI_VizStringFlag_ReadOnlyDisplayRules|ti_state->viz_base_string_flags;
+                if(is_autocomplete)
+                {
+                    string_flags |= TI_VizStringFlag_DisablePrettyNames;
+                }
                 String8 filter   = ti_view_query_input();
                 Vec4f32 pop_background_rgba = {0};
                 UI_TagF("pop") pop_background_rgba = ui_color_from_name(s("background"));
                 
-                TI_Query_Item_List item_list = ti_query_items_from_string(scratch.arena, expr_string, filter);
-
                 /////////////////////
-                // filter changed? -> reset cursor
-                u64 filter_hash = u64_hash_from_str8(filter);
-                if (filter_hash != lvs->filter_hash)
+                // whenever the filter changes, we want to reset the cursor/mark state
+                //
+                if(!str8_match(filter, ewv->last_filter, 0))
                 {
-                    lvs->filter_hash = filter_hash;
-                    lvs->cursor = 0;
+                    MemoryZeroStruct(&ewv->cursor);
+                    MemoryZeroStruct(&ewv->mark);
+                    MemoryZeroStruct(&ewv->next_cursor);
+                    MemoryZeroStruct(&ewv->next_mark);
+                    arena_clear(ewv->filter_arena);
+                    ewv->last_filter = str8_copy(ewv->filter_arena, filter);
                 }
-                lvs->cursor = Clamp(0, lvs->cursor, item_list.count);
 
                 /////////////////////////
                 // decide if root should be implicit
@@ -812,14 +851,25 @@ internal void ti_view_ui(Rng2f32 rect)
                 bool32 implicit_root = (cfg_node_child_from_string(cfg_node_from_id(ti_regs()->view), s("explicit_root")) == &cfg_nil_node);
 
                 /////////////////////////
+                // get root contextual expression
+                //
+                String8 ctx_expr = cfg_node_child_from_string(cfg_node_from_id(ti_regs()->view), s("context_expression"))->first->string;
+                
+                /////////////////////////
                 // decide single click to activate preference
                 //
                 bool32 prefer_single_click_to_activate = (cfg_node_child_from_string(view, s("activate_with_single_click")) != &cfg_nil_node);
 
                 ////////////////////////
-                // process commands @IMPLEMENT_ME
+                // determine autocompletion string
                 //
+                String8 autocomplete_hint_string = ui_autocomplete_string();
+                                                              
+
 #if 0
+                ////////////////////////
+                // process commands
+                //
                 for(TI_Cmd *cmd = 0; ti_next_view_cmd(&cmd);)
                 {
                     TI_CmdKind kind = ti_cmd_kind_from_string(cmd->name);
@@ -838,28 +888,185 @@ internal void ti_view_ui(Rng2f32 rect)
                 ///////////////////////////
                 // consume events & perform navigation/edits - calculate state
                 //
+                TI_Viz_Block_Tree block_tree = {0};
+                TI_Viz_Block_Range_List block_ranges = {0};
                 UI_Scroll_List_Row_Block_Array row_blocks = {0};
+                Vec2s64 cursor_table = {0};
+                Vec2s64 mark_table = {0};
+                Rng2s64 selection_table = {0};
                 ProfScope("consume events & perform navigations/edits - calculate state") UI_Focus(UI_FocusKind_On)
                 {
+                    bool32 state_dirty = 1;
+                    bool32 snap_to_cursor = 1;
+                    bool32 cursor_dirty__table = 0;
                     for(UI_Event *event = 0;;)
                     {
+                        //////////////////////////
+                        // state -> viz blocks
+                        if(state_dirty) ProfScope("state -> viz blocks")
+                        {
+                            MemoryZeroStruct(&block_tree);
+                            MemoryZeroStruct(&block_ranges);
+                            if(implicit_root || is_first_frame)
+                            {
+                                ti_viz_key_set_expansion(query_view, ti_viz_key_root(), ti_viz_key_make(ti_viz_hash_from_key(ti_viz_key_root()), 1), 1);
+                            }
+                            block_tree   = ti_viz_block_tree_from_eval_list(scratch.arena, query_view, filter, evals);
+                            block_ranges = ti_viz_block_range_list_from_tree(scratch.arena, &block_tree);
+                            if(implicit_root && block_ranges.first != 0)
+                            {
+                                block_ranges.count -= 1;
+                                block_ranges.first = block_ranges.first->next;
+                            }
+                        }
+                        
                         /////////////////////////
                         // block ranges -> ui row blocks
                         ProfScope("block ranges -> ui row blocks")
                         {
                             UI_Scroll_List_Row_Block_Chunk_List row_block_chunks = {0};
-                            for(TI_Query_Item *n = item_list.first; n != 0; n = n->next)
+                            for(TI_Viz_Block_Range_Node *n = block_ranges.first; n != 0; n = n->next)
                             {
                                 UI_Scroll_List_Row_Block block = {0};
-                                block.row_count = 1;
-                                block.item_count = 1;
+                                block.row_count = dim_1u64(n->v.range);
+                                block.item_count = n->v.block->viz_expand_info.single_item ? 1 : dim_1u64(n->v.range);
                                 ui_scroll_list_row_block_chunk_list_push(scratch.arena, &row_block_chunks, 256, &block);
                             }
                             row_blocks = ui_scroll_list_row_block_array_from_chunk_list(scratch.arena, &row_block_chunks);
                         }
 
+                        /////////////////////
+                        // conclude state space
+                        //
+                        if(state_dirty)
+                        {
+                            state_dirty = 0;
+                        }
+
+                        ////////////////////
+                        // 2D table coordinates * blocks -> stable cursor state
+                        // 
+                        if(cursor_dirty__table)
+                        {
+                            cursor_dirty__table = 0;
+                            struct
+                            {
+                                TI_Watch_Pt *pt_state;
+                                Vec2s64 pt_table;
+                            } points[] =
+                            {
+                                {&ewv->cursor, cursor_table},
+                                {&ewv->mark,   mark_table},
+                            };
+                            for(u64 point_idx = 0; point_idx < ArrayCount(points); point_idx += 1)
+                            {
+                                TI_Viz_Key last_key = points[point_idx].pt_state->key;
+                                TI_Viz_Key last_parent_key = points[point_idx].pt_state->parent_key;
+                                points[point_idx].pt_state[0] = ti_watch_pt_from_table(&block_ranges, points[point_idx].pt_table);
+                                if(ti_viz_key_match(ti_viz_key_zero(), points[point_idx].pt_state->key) && points[point_idx].pt_table.y != 0)
+                                {
+                                    points[point_idx].pt_state->key = last_parent_key;
+                                    TI_Viz_Expand_Node *node = ti_viz_expand_node_from_key(query_view, last_parent_key);
+                                    for(TI_Viz_Expand_Node *n = node; n != 0; n = n->parent)
+                                    {
+                                        points[point_idx].pt_state->key = n->key;
+                                        if(n->expanded == 0)
+                                        {
+                                            break;
+                                        }
+                                    }
+                                }
+                                if(point_idx == 0 &&
+                                   (!ti_viz_key_match(ewv->cursor.key, last_key) ||
+                                    !ti_viz_key_match(ewv->cursor.parent_key, last_parent_key)))
+                                {
+                                    ewv->text_editing = 0;
+                                }
+                            }
+                            ewv->next_cursor = ewv->cursor;
+                            ewv->next_mark   = ewv->mark;
+                        }
+
+                        ////////////////////////
+                        // stable cursor state * blocks -> 2D table coordinates
+                        //
+                        TI_Viz_Windowed_Row_List mark_rows = {0};
+                        Rng2s64 cursor_table_range = {0};
+                        {
+                            // compute 2d table coordinates
+                            cursor_table = ti_table_from_watch_pt(&block_ranges, ewv->cursor);
+                            mark_table = ti_table_from_watch_pt(&block_ranges, ewv->mark);
+
+                            // compute legal coordinate range, given the section-defining row
+                            Rng1s64 cursor_x_range = {0};
+                            {
+                                TI_Viz_Row *row = ti_viz_row_from_num(scratch.arena, query_view, &block_ranges, mark_table.y);
+                                TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                                cursor_x_range = r1s64(0, (s64)row_info.cells.count-1);
+                            }
+                            cursor_table_range = r2s64(v2s64(cursor_x_range.min, 0), v2s64(cursor_x_range.max, block_tree.total_item_count - implicit_root));
+
+                            // clamp x positions of cursor/mark table
+                            for EachEnumVal(Axis2, axis)
+                            {
+                                cursor_table.v[axis] = clamp_1s64(r1s64(cursor_table_range.min.v[axis], cursor_table_range.max.v[axis]), cursor_table.v[axis]);
+                                mark_table.v[axis] = clamp_1s64(r1s64(cursor_table_range.min.v[axis], cursor_table_range.max.v[axis]), mark_table.v[axis]);
+                            }
+
+                            // form selection range table coordinates
+                            selection_table = r2s64p(Min(cursor_table.x, mark_table.x), Min(cursor_table.y, mark_table.y),
+                                                     Max(cursor_table.x, mark_table.x), Max(cursor_table.y, mark_table.y));
+                        }
+
+                        ///////////////////
+                        // [table] snap to cursor
+                        //
+                        if(snap_to_cursor)
+                        {
+                            Rng1s64 global_vnum_range = r1s64(1, block_tree.total_row_count+1);
+                            if(contains_1s64(global_vnum_range, cursor_table.y))
+                            {
+                                UI_Scroll_Pt *scroll_pt = &scroll_pos.y;
+
+                                // compute visible row range
+                                Rng1s64 visible_row_num_range = r1s64(scroll_pt->idx + 1 - !!(scroll_pt->off < 0),
+                                                                      scroll_pt->idx + 1 + num_possible_visible_rows);
+
+                                // compute cursor row range from cursor item
+                                Rng1s64 cursor_visibility_row_num_range = {0};
+                                cursor_visibility_row_num_range.min = cursor_table.y - 1;
+                                cursor_visibility_row_num_range.max = cursor_visibility_row_num_range.min + 3;
+
+                                // compute deltas & apply
+                                s64 min_delta = Min(0, cursor_visibility_row_num_range.min - visible_row_num_range.min);
+                                s64 max_delta = Max(0, cursor_visibility_row_num_range.max - visible_row_num_range.max);
+                                s64 new_num = (s64)scroll_pt->idx + 1 + min_delta + max_delta;
+                                new_num = clamp_1s64(global_vnum_range, new_num);
+                                if(new_num > 0)
+                                {
+                                    u64 new_idx = (u64)(new_num - 1);
+                                    ui_scroll_pt_target_idx(scroll_pt, new_idx);
+                                }
+                            }
+                        }
+
+                        /////////////////////////
+                        // apply cursor/mark rugpull change
+                        //
+                        bool32 cursor_rugpull = 0;
+                        if(!ti_watch_pt_match(ewv->cursor, ewv->next_cursor))
+                        {
+                            cursor_rugpull = 1;
+                            ewv->cursor = ewv->next_cursor;
+                            ewv->mark = ewv->next_mark;
+                        }
+
+                        ////////////////////////
+                        // grab next event, if any - otherwise exit the loop, as we now have
+                        // the most up-to-date state
+                        //
                         bool32 next_event_good = ui_next_event(&event);
-                        if(!next_event_good && !ui_is_focus_active())
+                        if(!cursor_rugpull && (!next_event_good || !ui_is_focus_active()))
                         {
                             break;
                         }
@@ -871,9 +1078,431 @@ internal void ti_view_ui(Rng2f32 rect)
                         }
                         bool32 taken = 0;
 
+                        /////////////////////////
+                        // consume query-completion events, if this view is being used as a lister
+                        //
+                        {
+                            if(evt->kind == UI_EventKind_Press &&
+                               evt->slot == UI_EventActionSlot_Accept &&
+                               selection_table.min.y == selection_table.max.y &&
+                               (cfg_node_child_from_string(view, s("lister")) != &cfg_nil_node))
+                            {
+                                CFG_Node *query = cfg_node_child_from_string(view, s("query"));
+                                CFG_Node *cmd = cfg_node_child_from_string(query, s("cmd"));
+                                String8 cmd_name = cmd->first->string;
+
+                                // if we have no selection, just pick the first row
+                                bool32 default_selection = 0;
+                                TI_Viz_Row *row = 0;
+                                if(selection_table.min.y == 0 && selection_table.max.y == 0)
+                                {
+                                    row = ti_viz_row_from_num(scratch.arena, query_view, &block_ranges, 1);
+                                    default_selection = 1;
+                                }
+
+                                // if we do have a selection, compute that row
+                                else
+                                {
+                                    row = ti_viz_row_from_num(scratch.arena, query_view, &block_ranges, selection_table.min.y);
+                                }
+
+                                // default selection, and we're making new item? -> pick currently browsed string
+                                if(cfg_node_child_from_string(view, s("create_new")) != &cfg_nil_node && default_selection)
+                                {
+                                    taken = 1;
+                                    ti_cmd(TI_CmdKind_CompleteQuery, .file_path = current_input);
+                                }
+
+                                // use row to complete query
+                                else if(row->eval.size != 0)
+                                {
+                                    taken = 1;
+
+                                    // .....
+                                }
+                            }
+                        }
+
+                        ///////////////////
+                        // begin text editing on some operations
+                        //
+                        if(!ewv->text_editing &&
+                           (evt->kind == UI_EventKind_Text ||
+                            evt->flags & UI_EventFlag_Paste ||
+                            (evt->kind == UI_EventKind_Press && evt->slot == UI_EventActionSlot_Edit)) &&
+                           selection_table.min.x == selection_table.max.x &&
+                           (selection_table.min.y != 0 || selection_table.max.y != 0))
+                        {
+                            Vec2s64 selection_dim = dim_2s64(selection_table);
+                            arena_clear(ewv->text_edit_arena);
+                            ewv->text_edit_state_slots_count = u64_up_to_pow2(selection_dim.y + 1);
+                            ewv->text_edit_state_slots_count = Max(ewv->text_edit_state_slots_count, 64);
+                            ewv->text_edit_state_slots = push_array(ewv->text_edit_arena, TI_Watch_View_Text_Edit_State *, ewv->text_edit_state_slots_count);
+                            TI_Viz_Windowed_Row_List rows = ti_viz_rows_from_num_range(scratch.arena, query_view, &block_ranges, r1u64(selection_table.min.y, selection_table.max.y+1));
+                            TI_Viz_Windowed_Row_Node *row_node = rows.first;
+                            bool32 any_edits_started = 0;
+                            for(s64 y = selection_table.min.y; row_node != 0 && y <= selection_table.max.y; y += 1, row_node = row_node->next)
+                            {
+                                TI_Viz_Row *row = &row_node->row;
+                                TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                                s64 cell_x = 0;
+                                for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, cell_x += 1)
+                                {
+                                    if(cell_x < selection_table.min.x || selection_table.max.x < cell_x)
+                                    {
+                                        continue;
+                                    }
+                                    TI_Watch_Row_Cell_Info cell_info = ti_info_from_watch_row_cell(scratch.arena, row, string_flags, &row_info, cell, ui_top_font(), ui_top_font_size(), row_string_max_size_px);
+                                    if(cell_info.flags & TI_WatchCellFlag_CanEdit)
+                                    {
+                                        any_edits_started = 1;
+                                        String8 string = {0};
+                                        if(cell_info.flags & TI_WatchCellFlag_NoEval)
+                                        {
+                                            string = cell->string;
+                                        }
+                                        else
+                                        {
+                                            string = dr_string_from_fstrs(scratch.arena, &cell_info.eval_fstrs);
+                                        }
+                                        string.size = Min(string.size, sizeof(ewv->dummy_text_edit_state.input_buffer));
+                                        TI_Watch_Pt pt = {row->block->key, row->key, ti_id_from_watch_cell(cell)};
+                                        u64 hash = ti_viz_hash_from_key(pt.key);
+                                        u64 slot_idx = hash%ewv->text_edit_state_slots_count;
+                                        TI_Watch_View_Text_Edit_State *edit_state = push_array(ewv->text_edit_arena, TI_Watch_View_Text_Edit_State, 1);
+                                        SLLStackPush_N(ewv->text_edit_state_slots[slot_idx], edit_state, pt_hash_next);
+                                        edit_state->pt         = pt;
+                                        edit_state->cursor     = string.size;
+                                        edit_state->mark       = 0;
+                                        edit_state->input_size = string.size;
+                                        MemoryCopy(edit_state->input_buffer, string.str, string.size);
+                                        edit_state->initial_size = string.size;
+                                        MemoryCopy(edit_state->initial_buffer, string.str, string.size);
+                                    }
+                                }
+                            }
+                            ewv->text_editing = any_edits_started;
+                        }
+
+                        ////////////////////
+                        // [text] apply textual edits
+                        //
+                        if(ewv->text_editing)
+                        {
+                            bool32 editing_complete = ((evt->kind == UI_EventKind_Press && (evt->slot == UI_EventActionSlot_Cancel || evt->slot == UI_EventActionSlot_Accept)) ||
+                                                       (evt->kind == UI_EventKind_Navigate && evt->delta_2s32.y != 0) ||
+                                                       cursor_rugpull);
+                            ti_state->text_edit_mode = 1;
+                            if(editing_complete ||
+                               ((evt->kind == UI_EventKind_Edit ||
+                                 evt->kind == UI_EventKind_Navigate ||
+                                 evt->kind == UI_EventKind_Text) &&
+                                evt->delta_2s32.y == 0))
+                            {
+                                taken = 1;
+                                TI_Viz_Windowed_Row_List rows = ti_viz_rows_from_num_range(scratch.arena, query_view, &block_ranges, r1u64(selection_table.min.y, selection_table.max.y+1));
+                                TI_Viz_Windowed_Row_Node *row_node = rows.first;
+                                for(s64 y = selection_table.min.y; row_node != 0 && y <= selection_table.max.y; y += 1, row_node = row_node->next)
+                                {
+                                    TI_Viz_Row *row = &row_node->row;
+                                    TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                                    s64 cell_x = 0;
+                                    for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, cell_x += 1)
+                                    {
+                                        if(cell_x < selection_table.min.x || selection_table.max.x < cell_x)
+                                        {
+                                            continue;
+                                        }
+                                        TI_Watch_Pt pt = {row->block->key, row->key, ti_id_from_watch_cell(cell)};
+                                        TI_Watch_View_Text_Edit_State *edit_state = ti_watch_view_text_edit_state_from_pt(ewv, pt);
+                                        String8 string = str8(edit_state->input_buffer, edit_state->input_size);
+                                        UI_Txt_Op op = ui_single_line_txt_op_from_event(scratch.arena, evt, string, r1u64(0, string.size), edit_state->cursor, edit_state->mark);
+
+                                        // copy
+                                        if(evt->flags & UI_EventFlag_Copy && selection_table.min.x == selection_table.max.x && selection_table.min.y == selection_table.max.y)
+                                        {
+                                            wm_set_clipboard_text(op.copy);
+                                        }
+
+                                        // any valid *additive* op & autocomplete hint? -> perform autocomplete first, then re-compute op
+                                        if(!(evt->flags & UI_EventFlag_Delete) && autocomplete_hint_string.size != 0)
+                                        {
+                                            String8 autocomplete_string = ui_autocomplete();
+                                            CFG_Node *window = cfg_node_from_id(ti_regs()->window);
+                                            TI_Window_State *ws = ti_window_state_from_cfg(window);
+                                            TI_Autocomp_Cursor_Info *autocomp_cursor_info = &ws->autocomp_cursor_info;
+                                            String8 new_string = ui_push_string_replace_range(scratch.arena, string, autocomp_cursor_info->replaced_range, autocomplete_string);
+                                            new_string.size = Min(sizeof(edit_state->input_buffer), new_string.size);
+                                            MemoryCopy(edit_state->input_buffer, new_string.str, new_string.size);
+                                            edit_state->input_size = new_string.size;
+                                            edit_state->cursor = edit_state->mark = autocomp_cursor_info->replaced_range.min + autocomplete_string.size;
+                                            string = str8(edit_state->input_buffer, edit_state->input_size);
+                                            op = ui_single_line_txt_op_from_event(scratch.arena, evt, string, r1u64(0, string.size), edit_state->cursor, edit_state->mark);
+                                        }
+
+                                        // cancel? -> revert to initial string
+                                        if(editing_complete && evt->slot == UI_EventActionSlot_Cancel)
+                                        {
+                                            string = str8(edit_state->initial_buffer, edit_state->initial_size);
+                                        }
+
+                                        // obtain edited string
+                                        String8 new_string = string;
+                                        if(op.range.min != op.range.max || op.replace.size != 0)
+                                        {
+                                            new_string = ui_push_string_replace_range(scratch.arena, string, op.range, op.replace);
+                                        }
+
+                                        // commit to edit state
+                                        new_string.size = Min(new_string.size, sizeof(edit_state->input_buffer));
+                                        MemoryCopy(edit_state->input_buffer, new_string.str, new_string.size);
+                                        edit_state->input_size = new_string.size;
+                                        edit_state->cursor = op.cursor;
+                                        edit_state->mark = op.mark;
+
+                                        // commit edited cell string - first try to commit eval value, if that path is
+                                        // enabled on this cell, next try to commit expression string, if that path is enabled
+                                        // ...
+                                    }
+                                }
+                            }
+                            if(editing_complete)
+                            {
+                                ewv->text_editing = 0;
+                            }
+                        }
+
+                        //////////////////////
+                        // [table] do cell-granularity copies
+                        //
+                        if(!ewv->text_editing && evt->flags & UI_EventFlag_Copy)
+                        {
+                            taken = 1;
+                            String8_List strs = {0};
+                            TI_Viz_Windowed_Row_List rows = ti_viz_rows_from_num_range(scratch.arena, query_view, &block_ranges, r1u64(selection_table.min.y, selection_table.max.y+1));
+                            TI_Viz_Windowed_Row_Node *row_node = rows.first;
+                            for(s64 y = selection_table.min.y; row_node != 0 && y <= selection_table.max.y; y += 1, row_node = row_node->next)
+                            {
+                                TI_Viz_Row *row = &row_node->row;
+                                TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                                s64 cell_x = 0;
+                                for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, cell_x += 1)
+                                {
+                                    if(cell_x < selection_table.min.x || selection_table.max.x < cell_x)
+                                    {
+                                        continue;
+                                    }
+                                    TI_Watch_Row_Cell_Info cell_info = ti_info_from_watch_row_cell(scratch.arena, row, string_flags, &row_info, cell, ui_top_font(), ui_top_font_size(), row_string_max_size_px);
+                                    String8_List cell_strings = {0};
+                                    str8_list_push(scratch.arena, &cell_strings, dr_string_from_fstrs(scratch.arena, &cell_info.expr_fstrs));
+                                    str8_list_push(scratch.arena, &cell_strings, dr_string_from_fstrs(scratch.arena, &cell_info.eval_fstrs));
+                                    String8 cell_string = str8_list_join(scratch.arena, &cell_strings, &(String_Join){.sep = s(" ")});
+                                    cell_string = str8_skip_chop_whitespace(cell_string);
+                                    u64 comma_pos = str8_find_needle(cell_string, 0, s(","), 0);
+                                    if(selection_table.min.x != selection_table.max.x || selection_table.min.y != selection_table.max.y)
+                                    {
+                                        str8_list_pushf(scratch.arena, &strs, "%s%S%s%s",
+                                                        comma_pos < cell_string.size ? "\"" : "",
+                                                        cell_string,
+                                                        comma_pos < cell_string.size ? "\"" : "",
+                                                        cell_x+1 <= selection_table.max.x ? "," : "");
+                                    }
+                                    else
+                                    {
+                                        str8_list_push(scratch.arena, &strs, cell_string);
+                                    }
+                                }
+                                if(y+1 <= selection_table.max.y)
+                                {
+                                    str8_list_push(scratch.arena, &strs, s("\n"));
+                                }
+                            }
+                            String8 string = str8_list_join(scratch.arena, &strs, 0);
+                            wm_set_clipboard_text(string);
+                        }
+
+                        ////////////////////
+                        // [table] do cell-granularity deletions
+                        //
+                        if(!ewv->text_editing && evt->flags & UI_EventFlag_Delete)
+                        {
+                            taken = 1;
+                            state_dirty = 1;
+                            snap_to_cursor = 1;
+                            CFG_Node_Ptr_List cfgs_to_remove = {0};
+                            TI_Watch_Pt next_cursor_pt = {0};
+                            bool32 next_cursor_set = 0;
+                            TI_Viz_Windowed_Row_List rows = ti_viz_rows_from_num_range(scratch.arena, query_view, &block_ranges, r1u64(selection_table.min.y, selection_table.max.y+1));
+                            TI_Viz_Windowed_Row_Node *row_node = rows.first;
+                            for(s64 y = selection_table.min.y; row_node != 0 && y <= selection_table.max.y; y += 1, row_node = row_node->next)
+                            {
+                                TI_Viz_Row *row = &row_node->row;
+                                TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                                s64 cell_x = 0;
+                                for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, cell_x += 1)
+                                {
+                                    if(cell_x < selection_table.min.x || selection_table.max.x < cell_x)
+                                    {
+                                        continue;
+                                    }
+                                    TI_Watch_Pt pt = {row->block->key, row->key, ti_id_from_watch_cell(cell)};
+                                    if(cell->flags & TI_WatchCellFlag_Expr && cell->flags & TI_WatchCellFlag_NoEval)
+                                    {
+                                        CFG_Node *cfg = row_info.group_cfg_child;
+                                        if(cfg != &cfg_nil_node)
+                                        {
+                                            cfg_node_ptr_list_push(scratch.arena, &cfgs_to_remove, cfg);
+                                            u64 deleted_num = ti_viz_block_num_from_id(row->block, row->key.child_id);
+                                            if(deleted_num != 0)
+                                            {
+                                                TI_Viz_Key parent_key = row->block->parent->key;
+                                                TI_Viz_Key key = row->block->key;
+                                                u64 fallback_id_prev = ti_viz_block_id_from_num(row->block, deleted_num-1);
+                                                u64 fallback_id_next = ti_viz_block_id_from_num(row->block, deleted_num+1);
+                                                if(fallback_id_next != 0)
+                                                {
+                                                    parent_key = row->block->key;
+                                                    key = ti_viz_key_make(row->key.parent_hash, fallback_id_next);
+                                                }
+                                                else if(fallback_id_prev != 0)
+                                                {
+                                                    parent_key = row->block->key;
+                                                    key = ti_viz_key_make(row->key.parent_hash, fallback_id_prev);
+                                                }
+                                                TI_Watch_Pt new_pt = {parent_key, key, pt.cell_id};
+                                                next_cursor_pt = new_pt;
+                                                next_cursor_set = 1;
+                                                state_dirty = 1;
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        //ti_commit_eval_value_string(cell->string, str8_zero()); @todo
+                                    }
+                                }
+                            }
+                            for(CFG_Node_Ptr_Node *n = cfgs_to_remove.first; n != 0; n = n->next)
+                            {
+                                cfg_node_release(ti_state->cfg, n->v);
+                            }
+                            if(next_cursor_set)
+                            {
+                                ewv->cursor = ewv->mark = ewv->next_cursor = ewv->next_mark = next_cursor_pt;
+                            }
+                        }
+
+                        ////////////////////
+                        // [table] apply deltas to cursor & mark
+                        //
+                        if(!ewv->text_editing && !(evt->flags & UI_EventFlag_Delete) && !(evt->flags & UI_EventFlag_Reorder))
+                        {
+                            bool32 cursor_table_min_is_empty_selection[Axis2_COUNT] = {0, 1};
+                            Vec2s32 delta = evt->delta_2s32;
+                            if(evt->flags & UI_EventFlag_PickSelectSide && !MemoryMatchStruct(&selection_table.min, &selection_table.max))
+                            {
+                                if(delta.x > 0 || delta.y > 0)
+                                {
+                                    cursor_table.x = selection_table.max.x;
+                                    cursor_table.y = selection_table.max.y;
+                                }
+                                else if(delta.x < 0 || delta.y < 0)
+                                {
+                                    cursor_table.x = selection_table.min.x;
+                                    cursor_table.y = selection_table.min.y;
+                                }
+                            }
+                            if(evt->flags & UI_EventFlag_ZeroDeltaOnSelect && !MemoryMatchStruct(&selection_table.min, &selection_table.max))
+                            {
+                                MemoryZeroStruct(&delta);
+                            }
+                            bool32 moved = 1;
+                            switch(evt->delta_unit)
+                            {
+                                default:{moved = 0;}break;
+                                case UI_EventDeltaUnit_Char:
+                                {
+                                    for EachEnumVal(Axis2, axis)
+                                    {
+                                        cursor_table.v[axis] += delta.v[axis];
+                                        if(cursor_table.v[axis] < cursor_table_range.min.v[axis])
+                                        {
+                                            cursor_table.v[axis] = cursor_table_range.max.v[axis];
+                                        }
+                                        if(cursor_table.v[axis] > cursor_table_range.max.v[axis])
+                                        {
+                                            cursor_table.v[axis] = cursor_table_range.min.v[axis];
+                                        }
+                                        cursor_table.v[axis] = clamp_1s64(r1s64(cursor_table_range.min.v[axis], cursor_table_range.max.v[axis]), cursor_table.v[axis]);
+                                    }
+                                }break;
+                                case UI_EventDeltaUnit_Word:
+                                case UI_EventDeltaUnit_Line:
+                                case UI_EventDeltaUnit_Page:
+                                {
+                                    cursor_table.x  = (delta.x>0 ? (cursor_table_range.max.x) :
+                                                       delta.x<0 ? (cursor_table_range.min.x + !!cursor_table_min_is_empty_selection[Axis2_X]) :
+                                                       cursor_table.x);
+                                    cursor_table.y += ((delta.y>0 ? +(num_possible_visible_rows-3) :
+                                                        delta.y<0 ? -(num_possible_visible_rows-3) :
+                                                        0));
+                                    cursor_table.y = clamp_1s64(r1s64(cursor_table_range.min.y + !!cursor_table_min_is_empty_selection[Axis2_Y],
+                                                                      cursor_table_range.max.y),
+                                                                cursor_table.y);
+                                }break;
+                                case UI_EventDeltaUnit_Whole:
+                                {
+                                    for EachEnumVal(Axis2, axis)
+                                    {
+                                        cursor_table.v[axis] = (delta.v[axis]>0 ? cursor_table_range.max.v[axis] : delta.v[axis]<0 ? cursor_table_range.min.v[axis] + !!cursor_table_min_is_empty_selection[axis] : cursor_table.v[axis]);
+                                    }
+                                }break;
+                            }
+                            if(moved)
+                            {
+                                taken = 1;
+                                cursor_dirty__table = 1;
+                                snap_to_cursor = 1;
+                            }
+                        }
+
+                        /////////////////////
+                        // [table] stick table mark to cursor if needed
+                        //
+                        if(!ewv->text_editing)
+                        {
+                            if(taken && !(evt->flags & UI_EventFlag_KeepMark))
+                            {
+                                mark_table = cursor_table;
+                            }
+                        }
+
+                        //////////////////
+                        // consume event, if taken
+                        //
                         if(taken && evt != &dummy_evt)
                         {
                             ui_eat_event(evt);
+                        }
+                    }
+                }
+
+                /////////////////////////
+                // autocomplete watches -> feed autocompletion info forward
+                //
+                if(ti_watch_pt_match(ewv->cursor, ewv->mark) && is_autocomplete)
+                {
+                    u64 row_num = ti_viz_num_from_key(&block_ranges, ewv->cursor.key);
+                    TI_Viz_Row *row = ti_viz_row_from_num(scratch.arena, ti_view_viz_view(), &block_ranges, row_num);
+                    TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+                    TI_Watch_Cell *cell = row_info.cells.first;
+                    if(cell != 0)
+                    {
+                        TI_Watch_Row_Cell_Info cell_info = ti_info_from_watch_row_cell(scratch.arena, row, string_flags, &row_info, cell, ui_top_font(), ui_top_font_size(), dim_2f32(rect).y);
+                        String8 string = dr_string_from_fstrs(ui_build_arena(), &cell_info.eval_fstrs);
+                        if(string.size != 0)
+                        {
+                            ui_set_autocomplete_string(string);
                         }
                     }
                 }
@@ -893,7 +1522,7 @@ internal void ti_view_ui(Rng2f32 rect)
                         scroll_list_params.row_height_px = row_height_px;
                         scroll_list_params.dim_px        = rect_dim;
                         scroll_list_params.cursor_range  = r2s64(v2s64(0, 0), v2s64(0, 0));
-                        scroll_list_params.item_range    = r1s64(0, item_list.count - !!implicit_root);
+                        scroll_list_params.item_range    = r1s64(0, block_tree.total_row_count - !!implicit_root);
                         scroll_list_params.cursor_min_is_empty_selection[Axis2_Y] = 1;
                         scroll_list_params.row_blocks    = row_blocks;
                     }
@@ -914,6 +1543,196 @@ internal void ti_view_ui(Rng2f32 rect)
                         {
                             Vec2f32 scroll_list_view_off_px = ui_top_parent()->parent->view_off;
 
+                            /////////////////////
+                            // viz blocks -> rows
+                            //
+                            TI_Viz_Windowed_Row_List rows = {0};
+                            {
+                                rows = ti_viz_windowed_row_list_from_block_range_list(scratch.arena, query_view, &block_ranges, r1u64(visible_row_rng.min+1, visible_row_rng.max+2));
+                            }
+
+                            /////////////////////
+                            // rows -> row infos
+                            //
+                            TI_Watch_Row_Info *row_infos = push_array(scratch.arena, TI_Watch_Row_Info, rows.count);
+                            {
+                                u64 idx = 0;
+                                for(TI_Viz_Windowed_Row_Node *row_node = rows.first; row_node != 0; row_node = row_node->next, idx += 1)
+                                {
+                                    TI_Viz_Row *row = &row_node->row;
+                                    row_infos[idx] = ti_watch_row_info_from_row(scratch.arena, row);
+                                }
+                            }
+
+                            ////////////////////
+                            // build boundaries
+                            //
+                            bool32 cell_pcts_are_dirty = 0;
+                            ProfScope("build boundaries")
+                            {
+                                u64 idx = 0;
+                                u64 boundary_start_idx = 0;
+                                TI_Viz_Row *last_row = 0;
+                                TI_Watch_Row_Info *last_row_info = 0;
+                                for(TI_Viz_Windowed_Row_Node *row_node = rows.first;; row_node = row_node->next, idx += 1)
+                                {
+                                    // determine if this row breaks the topology
+                                    bool32 is_new_topology = (row_node == 0);
+                                    if(row_node != 0 && last_row_info != 0)
+                                    {
+                                        TI_Viz_Row *row = &row_node->row;
+                                        TI_Watch_Row_Info *row_info = &row_infos[idx];
+                                        for(TI_Watch_Cell *last_cell = last_row_info->cells.first, *this_cell = row_info->cells.first;;
+                                            last_cell = last_cell->next, this_cell = this_cell->next)
+                                        {
+                                            if(last_cell == 0 && this_cell == 0)
+                                            {
+                                                break;
+                                            }
+                                            if((last_cell == 0 && this_cell != 0) || (last_cell != 0 && this_cell == 0))
+                                            {
+                                                is_new_topology = 1;
+                                                break;
+                                            }
+                                            if(ti_id_from_watch_cell(last_cell) != ti_id_from_watch_cell(this_cell))
+                                            {
+                                                is_new_topology = 1;
+                                                break;
+                                            }
+                                        }
+                                    }
+
+                                    // if we reached a new topology, or the end -> build boundaries for all cell separations
+                                    if(is_new_topology)
+                                    {
+                                        TI_Viz_Row *row = last_row;
+                                        TI_Watch_Row_Info *row_info = last_row_info;
+                                        f32 row_width_px = contents_width_px;
+                                        if(row_info != 0)
+                                        {
+                                            u64 row_hash = ti_viz_hash_from_key(row->key);
+                                            f32 cell_x_px = 0;
+                                            u64 cell_idx = 0;
+                                            for(TI_Watch_Cell *cell = row_info->cells.first; cell != 0 && cell->next != 0; cell = cell->next, cell_idx += 1)
+                                            {
+                                                if(cell->pct == 0 || cell->next->pct == 0)
+                                                {
+                                                    continue;
+                                                }
+                                                u64 cell_id = ti_id_from_watch_cell(cell);
+                                                f32 cell_width_px = cell->px + cell->pct*row_width_px;
+                                                f32 next_cell_x_px = cell_x_px + cell_width_px;
+                                                {
+                                                    Rng2f32 rect = r2f32p(next_cell_x_px - ui_top_font_size()*0.4f,
+                                                                          boundary_start_idx*row_height_px,
+                                                                          next_cell_x_px + ui_top_font_size()*0.4f,
+                                                                          idx*row_height_px);
+                                                    UI_Rect(rect) UI_HoverCursor(WM_Cursor_LeftRight)
+                                                    {
+                                                        UI_Box *box = ui_build_box_from_stringf(UI_BoxFlag_Clickable|UI_BoxFlag_Floating, "boundary_%I64x_%I64x", row_hash, cell_id);
+                                                        UI_Signal sig = ui_signal_from_box(box);
+                                                        if(ui_dragging(sig))
+                                                        {
+                                                            typedef struct Drag_Data Drag_Data;
+                                                            struct Drag_Data
+                                                            {
+                                                                f32 min_pct;
+                                                                f32 max_pct;
+                                                            };
+                                                            if(ui_pressed(sig))
+                                                            {
+                                                                Drag_Data drag_data = {cell->pct, cell->next->pct};
+                                                                ui_store_drag_struct(&drag_data);
+                                                            }
+                                                            Drag_Data *drag_data = ui_get_drag_struct(Drag_Data);
+                                                            f32 min_pct__pre = drag_data->min_pct;
+                                                            f32 max_pct__pre = drag_data->max_pct;
+                                                            f32 min_px__pre = min_pct__pre*row_width_px;
+                                                            f32 max_px__pre = max_pct__pre*row_width_px;
+                                                            f32 min_px__post = min_px__pre + ui_drag_delta().x;
+                                                            f32 max_px__post = max_px__pre - ui_drag_delta().x;
+                                                            f32 min_pct__post = min_px__post/row_width_px;
+                                                            f32 max_pct__post = max_px__post/row_width_px;
+                                                            if(min_pct__post < 0.05f)
+                                                            {
+                                                                min_pct__post = 0.05f;
+                                                                max_pct__post = (min_pct__pre + max_pct__pre) - min_pct__post;
+                                                            }
+                                                            if(max_pct__post < 0.05f)
+                                                            {
+                                                                max_pct__post = 0.05f;
+                                                                min_pct__post = (min_pct__pre + max_pct__pre) - max_pct__post;
+                                                            }
+                                                            if(ui_double_clicked(sig))
+                                                            {
+                                                                f32 default_sum = cell->default_pct + cell->next->default_pct;
+                                                                f32 current_sum = min_pct__pre + max_pct__pre;
+                                                                min_pct__post = current_sum * (cell->default_pct / default_sum);
+                                                                max_pct__post = current_sum * (cell->next->default_pct / default_sum);
+                                                                ui_kill_action();
+                                                            }
+                                                            CFG_Node *view = cfg_node_from_id(ti_regs()->view);
+                                                            CFG_Node *style = cfg_node_child_from_string_or_alloc(ti_state->cfg, view, row_info->cell_style_key);
+                                                            CFG_Node *min_cfg = &cfg_nil_node;
+                                                            CFG_Node *max_cfg = &cfg_nil_node;
+                                                            {
+                                                                CFG_Node *pct_child = style->first;
+                                                                u64 c_idx = 0;
+                                                                for(TI_Watch_Cell *c = row_info->cells.first; c != 0; c = c->next, c_idx += 1)
+                                                                {
+                                                                    if(pct_child == &cfg_nil_node)
+                                                                    {
+                                                                        pct_child = cfg_node_newf(ti_state->cfg, style, "%f", c->pct);
+                                                                    }
+                                                                    if(c_idx == cell_idx)
+                                                                    {
+                                                                        min_cfg = pct_child;
+                                                                    }
+                                                                    if(c_idx == cell_idx+1)
+                                                                    {
+                                                                        max_cfg = pct_child;
+                                                                    }
+                                                                    pct_child = pct_child->next;
+                                                                }
+                                                                cfg_node_equip_stringf(ti_state->cfg, min_cfg, "%f", min_pct__post);
+                                                                cfg_node_equip_stringf(ti_state->cfg, max_cfg, "%f", max_pct__post);
+                                                                cell_pcts_are_dirty = 1;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                cell_x_px = next_cell_x_px;
+                                            }
+                                        }
+                                        boundary_start_idx = idx;
+                                    }
+
+                                    // advance
+                                    if(row_node == 0)
+                                    {
+                                        break;
+                                    }
+                                    else
+                                    {
+                                        last_row = &row_node->row;
+                                        last_row_info = &row_infos[idx];
+                                    }
+                                }
+                            }
+
+                            ////////////////////////
+                            // if cell widths are dirty -> recompute row infos
+                            //
+                            if(cell_pcts_are_dirty)
+                            {
+                                u64 idx = 0;
+                                for(TI_Viz_Windowed_Row_Node *row_node = rows.first; row_node != 0; row_node = row_node->next, idx += 1)
+                                {
+                                    TI_Viz_Row *row = &row_node->row;
+                                    row_infos[idx] = ti_watch_row_info_from_row(scratch.arena, row);
+                                }
+                            }
+
                             ///////////////////////
                             // build table
                             //
@@ -921,101 +1740,569 @@ internal void ti_view_ui(Rng2f32 rect)
                             {
                                 UI_Key watch_rich_hover_key = ui_key_from_string(ui_active_seed_key(), s("###rich_hover"));
                                 f32 row_y_px = rect.x0;
-
-                                ///////////////////
-                                // build row box
-                                //
-                                ui_set_next_flags(disabled_flags);
-                                ui_set_next_pref_width(ui_px(contents_width_px, 1.f));
-                                ui_set_next_pref_height(ui_px(row_height_px, 1.f));
-                                UI_Box *row_box = ui_build_box_from_stringf(UI_BoxFlag_Clickable, "row_%I64x", 0xcafe); // @cleanup
-
-                                s64 cell_x = 0;
-                                f32 cell_x_px = 0;
-                                for(TI_Query_Item *item = item_list.first; item != 0; item = item->next, cell_x += 1)
+                                u64 local_row_idx = 0;
+                                u64 global_row_idx = rows.count_before_semantic;
+                                TI_Watch_Row_Info last_row_info = {0};
+                                for(TI_Viz_Windowed_Row_Node *row_node = rows.first;
+                                    row_node != 0;
+                                    (row_y_px += row_height_px * (row_node->row.visual_size),
+                                     row_node = row_node->next,
+                                     global_row_idx += 1,
+                                     local_row_idx += 1))
                                 {
                                     //////////////////////
-                                    // unpack cell info
+                                    // unpack row info
                                     //
-                                    u64 item_hash = u64_hash_from_str8(item->value);
-                                    bool32 is_file = (item->icon == TI_IconKind_FileOutline || item->icon == TI_IconKind_FolderClosedFilled);
-                                    bool32 is_cmd = ti_query_item_is_cmd(item);
-                                    
-                                    TI_Cmd_Kind_Info *info = ti_cmd_kind_info_from_string(item->value);
-
-                                    UI_Box *cell_box = &ui_nil_box;
-                                    //UI_PrefWidth(ui_px(cell_width_px, cell_width_strictness))
+                                    ProfBegin("unpack row info");
+                                    TI_Viz_Row *row = &row_node->row;
+                                    TI_Watch_Row_Info *row_info = &row_infos[local_row_idx];
+                                    u64 row_hash = ti_viz_hash_from_key(row->key);
+                                    u64 row_depth = ti_viz_depth_from_block(row->block);
+                                    bool32 row_selected = (selection_table.min.y <= global_row_idx+1 && global_row_idx+1 <= selection_table.max.y);
+                                    bool32 row_expanded = ti_viz_expansion_from_key(query_view, row->key);
+                                    bool32 next_row_expanded = row_expanded;
+                                    bool32 row_is_expandable = row_info->can_expand;
+                                    if(implicit_root && row_depth > 0)
                                     {
-                                        ui_set_next_fixed_height(floor_f32(row_height_px));
-                                        cell_box = ui_build_box_from_stringf(UI_BoxFlag_DrawSideLeft, "cell_%I64x", item_hash);
+                                        row_depth -= 1;
                                     }
-
-                                    //////////////////
-                                    // fstrs
-                                    DR_FStr_List fstrs = {0};
-                                    {
-                                        Vec4f32 weak_color = {0};
-                                        UI_TagF("weak") weak_color = ui_color_from_name(s("text"));
-                                        DR_FStr_Params icon_params = {ti_font_from_slot(TI_FontSlot_Icons), ti_raster_flags_from_slot(TI_FontSlot_Icons), weak_color, ui_top_font_size()};
-                                        DR_FStr_Params name_params = {ui_top_font(), ui_top_text_raster_flags(), ui_color_from_name(s("text")), ui_top_font_size()};
-                                        dr_fstrs_push_new(scratch.arena, &fstrs, &icon_params, ti_icon_kind_text_table[item->icon]);
-                                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, s(" "));
-                                        dr_fstrs_push_new(scratch.arena, &fstrs, &name_params, item->display);
-                                    }
+                                    ProfEnd();
 
                                     ////////////////////
-                                    // build cell parameters
-                                    TI_Cell_Params params = {0};
-                                    u64 dummy_cursor = 0;
-                                    u64 dummy_mark = 0;
-                                    u64 dummy_size = 0;
-                                    params.flags = TI_CellFlag_KeyboardClickable|TI_CellFlag_Button;
-                                    params.cursor = &dummy_cursor;
-                                    params.mark   = &dummy_mark;
-                                    params.edit_string_size_out = &dummy_size;
-                                    params.meta_fstrs = fstrs;
-                                    params.search_needle = (is_file ? str8_skip_last_slash(filter) : filter);
-                                    if(prefer_single_click_to_activate)
-                                    {
-                                        params.flags |= TI_CellFlag_SingleClickActivate;
-                                    }
-                                    if(is_cmd && info->flags & TI_CmdKindFlag_ListInUI)
-                                    {
-                                        params.flags |= TI_CellFlag_Bindings;
-                                        params.bindings_name = item->value;
-                                    }
-                                    if(is_cmd && row_height_px > ui_top_font_size()*3.5f)
-                                    {
-                                        params.description = info->description;
-                                    }
-
-                                    ////////////////////////
-                                    // build cell contents
+                                    // determine if this row fits the last row's topology
                                     //
-                                    String8 ghost_text = {0};
-                                    UI_Signal sig = {0};
-                                    ProfScope("build cell contents")
-                                        UI_Parent(cell_box)
-                                        //UI_FocusHot(cell_selected ? UI_FocusKind_On : UI_FocusKind_Off)
-                                        TI_Font(TI_FontSlot_Code)
-                                        UI_TagF("weak")
+                                    bool32 row_matches_last_row_topology = 1;
+                                    if(row_node != rows.first)
                                     {
-                                        sig = ti_cellf(&params, "%S###%I64x_row_%I64x", ghost_text, cell_x, item_hash);
+                                        for(TI_Watch_Cell *last_cell = last_row_info.cells.first, *this_cell = row_info->cells.first;;
+                                            last_cell = last_cell->next, this_cell = this_cell->next)
+                                        {
+                                            if(last_cell == 0 && this_cell == 0)
+                                            {
+                                                break;
+                                            }
+                                            if((last_cell == 0 && this_cell != 0) || (last_cell != 0 && this_cell == 0))
+                                            {
+                                                row_matches_last_row_topology = 0;
+                                                break;
+                                            }
+                                            if(ti_id_from_watch_cell(last_cell) != ti_id_from_watch_cell(this_cell))
+                                            {
+                                                row_matches_last_row_topology = 0;
+                                                break;
+                                            }
+                                        }
                                     }
 
-                                    //////////////////
-                                    // handle interactions
+                                    /////////////////////////
+                                    // store last row's info, for next iteration
                                     //
+                                    last_row_info = *row_info;
+
+                                    /////////////////////
+                                    // determine row's flags & color palette
+                                    //
+                                    ProfBegin("determine row's flags & color palette");
+                                    UI_BoxFlags row_flags = UI_BoxFlag_DisableFocusOverlay;
                                     {
+                                        if(global_row_idx & 1)
+                                        {
+                                            ui_set_next_tag(s("alt"));
+                                            row_flags |= UI_BoxFlag_DrawBackground;
+                                        }
+                                        if(!row_matches_last_row_topology)
+                                        {
+                                            row_flags |= UI_BoxFlag_DrawSideTop;
+                                        }
+                                    }
+                                    ProfEnd();
+
+                                    ///////////////////
+                                    // build row box
+                                    //
+                                    ui_set_next_flags(disabled_flags);
+                                    ui_set_next_pref_width(ui_px(contents_width_px, 1.f));
+                                    ui_set_next_pref_height(ui_px(row_height_px, 1.f));
+                                    ui_set_next_focus_hot(row_selected ? UI_FocusKind_On : UI_FocusKind_Off);
+                                    UI_Box *row_box = ui_build_box_from_stringf(row_flags|((!row_node->next)*UI_BoxFlag_DrawSideBottom)|UI_BoxFlag_Clickable, "row_%I64x", row_hash);
+                                    TI_Watch_Row_Extras_Draw_Data *row_draw_data = push_array(ui_build_arena(), TI_Watch_Row_Extras_Draw_Data, 1);
+                                    row_draw_data->breaks_from_prev = !row_matches_last_row_topology;
+                                    ui_box_equip_custom_draw(row_box, ti_watch_row_extras_custom_draw, row_draw_data);
+
+                                    ////////////////////
+                                    // build row contents
+                                    UI_Parent(row_box)
+                                    {
+                                        ///////////////////
+                                        // build all cells
+                                        s64 cell_x = 0;
+                                        f32 cell_x_px = 0;
+                                        for(TI_Watch_Cell *cell = row_info->cells.first; cell != 0; cell = cell->next, cell_x += 1)
+                                        {
+                                            if(row_depth > 0)
+                                            {
+                                                ui_push_tagf("weak");
+                                            }
+
+                                            ///////////////////
+                                            // unpack cell info
+                                            //
+                                            f32 cell_width_px = cell->px + cell->pct * (dim_2f32(rect).x - floor_f32(ui_top_font_size()*1.5f));
+                                            f32 next_cell_x_px = cell_x_px + cell_width_px;
+                                            f32 cell_width_strictness = 0.f;
+                                            if(cell->px != 0)
+                                            {
+                                                cell_width_strictness = 1.f;
+                                            }
+                                            f32 visual_row_string_max_size_px = cell_width_px * 1.5f;
+                                            if(cell->flags & TI_WatchCellFlag_Expr && !(cell->flags & TI_WatchCellFlag_NoEval))
+                                            {
+                                                visual_row_string_max_size_px /= 2.f;
+                                            }
+                                            u64 cell_id = ti_id_from_watch_cell(cell);
+                                            TI_Watch_Pt cell_pt = {row->block->key, row->key, cell_id};
+                                            TI_Watch_View_Text_Edit_State *cell_edit_state = ti_watch_view_text_edit_state_from_pt(ewv, cell_pt);
+                                            bool32 cell_selected = (row_selected && selection_table.min.x <= cell_x && cell_x <= selection_table.max.x);
+                                            TI_Watch_Row_Cell_Info cell_info = ti_info_from_watch_row_cell(scratch.arena, row, string_flags, row_info, cell, ui_top_font(), ui_top_font_size(), visual_row_string_max_size_px);
+                                            String8 cell_value_string = cell->string;
+                                            u64 cell_value_u64 = 0;
+                                            try_u64_from_str8_c_rules(cell_value_string, &cell_value_u64);
+                                            bool32 cell_toggled = (cell_value_u64 != 0);
+                                            bool32 next_cell_toggled = cell_toggled;
+
+                                            ///////////////////////
+                                            // compute slider parameters @TODO
+                                            //
+                                            cell_value_string;
+                                            cell_value_u64 += 0; // breakpoint me
+                                            f32 cell_slider_value = 0.f;
+                                            f32 next_cell_slider_value = cell_slider_value;
+
+                                            ///////////////////////
+                                            // determine cell's palette
+                                            //
+                                            Vec4f32 cell_background_color_override = {0};
+                                            {
+                                                if(cell_info.cfg->id == ti_get_hover_regs()->cfg &&
+                                                   ti_state->hover_regs_slot == TI_RegSlot_Cfg)
+                                                {
+                                                    CFG_Node *cfg = cell_info.cfg;
+                                                    Vec4f32 rgba = ti_color_from_cfg(cfg);
+                                                    rgba.w *= 0.05f;
+                                                    if(rgba.w == 0)
+                                                    {
+                                                        rgba = pop_background_rgba;
+                                                        rgba.w *= 0.5f;
+                                                    }
+                                                    rgba.w *= ui_anim(ui_key_from_stringf(ui_key_zero(), "###cfg_hover_t_%p", cfg), 1.f, .rate = entity_t_hover_rate);
+                                                    cell_background_color_override = rgba;
+                                                }
+                                            }
+
+                                            ////////////////////
+                                            // build cell container
+                                            //
+                                            UI_Box *cell_box = &ui_nil_box;
+                                            UI_PrefWidth(ui_px(cell_width_px, cell_width_strictness))
+                                            {
+                                                ui_set_next_fixed_height(floor_f32(row->visual_size * row_height_px));
+                                                cell_box = ui_build_box_from_stringf(UI_BoxFlag_DrawSideLeft, "cell_%I64x_%I64x", row_hash, cell_id);
+                                            }
+
+                                            /////////////////////
+                                            // build cell contents
+                                            //
+                                            CFG_Node *cell_view = &cfg_nil_node;
+                                            bool32 revert_cell = 0;
+                                            bool32 browse_cell = 0;
+                                            bool32 browse_folder = 0;
+                                            bool32 path_can_not_exist = 0;
+                                            UI_Signal sig = {0};
+                                            ProfScope("build cell contents")
+                                                UI_Parent(cell_box)
+                                                UI_FocusHot(cell_selected ? UI_FocusKind_On : UI_FocusKind_Off)
+                                                UI_FocusActive((cell_selected && ewv->text_editing) ? UI_FocusKind_On : UI_FocusKind_Off)
+                                                TI_Font(TI_FontSlot_Code)
+                                                UI_TagF("weak")
+                                            {
+                                                if(0)
+                                                {
+                                                }
+                                                // build general cell
+                                                else
+                                                {
+                                                    // compute visual paramters
+                                                    ProfBegin("compute visual parameters");
+                                                    bool32 cell_has_fancy_editors = (!(cell->flags & TI_WatchCellFlag_NoEval));
+                                                    bool32 is_button              = !!(cell_info.flags & TI_WatchCellFlag_Button);
+                                                    bool32 has_background         = !!(cell_info.flags & TI_WatchCellFlag_Background);
+                                                    bool32 is_toggle_switch       = 0; // todo
+                                                    bool32 is_slider              = 0; // todo
+                                                    bool32 is_activated_on_single_click = !!(cell_info.flags & TI_WatchCellFlag_ActivateWithSingleClick);
+                                                    bool32 is_non_code = !!(cell_info.flags & TI_WatchCellFlag_IsNonCode);
+                                                    String8 ghost_text = {0};
+                                                    if(cell_selected && ewv->text_editing && cell->flags & TI_WatchCellFlag_Expr && cell->flags & TI_WatchCellFlag_NoEval)
+                                                    {
+                                                        is_non_code = 0;
+                                                        is_button = 0;
+                                                        is_activated_on_single_click = 0;
+                                                    }
+                                                    ProfEnd();
+
+                                                    // determine query needle
+                                                    String8 needle = ti_view_query_input();
+#if 0
+                                                    if(is_file)
+                                                    {
+                                                        needle = str8_skip_last_slash(needle);
+                                                    }
+#endif
+
+                                                    // form cell build parameters
+                                                    UI_Key line_edit_key = {0};
+                                                    TI_Cell_Params cell_params = {0};
+                                                    bool32 next_cell_is_locked = 0;
+                                                    ProfScope("form cell build parameters")
+                                                    {
+                                                        bool32 cells_are_editable = 0; // @todo
+                                                        
+                                                        cell_params.flags                = (TI_CellFlag_KeyboardClickable|TI_CellFlag_NoBackground|TI_CellFlag_CodeContents);
+                                                        cell_params.depth                = (cell->flags & TI_WatchCellFlag_Indented ? row_depth : 0);
+                                                        cell_params.cursor               = &cell_edit_state->cursor;
+                                                        cell_params.mark                 = &cell_edit_state->mark;
+                                                        cell_params.edit_buffer          = cell_edit_state->input_buffer;
+                                                        cell_params.edit_buffer_size     = sizeof(cell_edit_state->input_buffer);
+                                                        cell_params.edit_string_size_out = &cell_edit_state->input_size;
+                                                        cell_params.line_edit_key_out    = &line_edit_key;
+                                                        cell_params.expanded_out         = &next_row_expanded;
+                                                        cell_params.lock_out             = &next_cell_is_locked;
+                                                        cell_params.search_needle        = needle;
+                                                        cell_params.meta_fstrs           = cell_info.expr_fstrs;
+                                                        cell_params.value_fstrs          = cell_info.eval_fstrs;
+                                                        if(row_height_px > ui_top_font_size()*3.5f)
+                                                        {
+                                                            cell_params.description = cell_info.description;
+                                                        }
+                                                        if(cell_selected && ewv->text_editing && cell->flags & TI_WatchCellFlag_NoEval)
+                                                        {
+                                                            MemoryZeroStruct(&cell_params.meta_fstrs);
+                                                            MemoryZeroStruct(&cell_params.description);
+                                                        }
+
+                                                        // browse button for cfg file paths
+                                                        // @TODO
+
+                                                        // extra edit button for meta-cfg strings
+                                                        // @TODO
+
+                                                        // extra revert button for non-default meta-cfgs
+                                                        // @TODO
+                                                        
+                                                        // apply expander (or substitute space)
+                                                        if(ewv->text_editing || !cell_selected || row_depth > 0)
+                                                        {
+                                                            if(row_is_expandable && cell == row_info->cells.first)
+                                                            {
+                                                                cell_params.flags |= TI_CellFlag_Expander;
+                                                            }
+                                                            else if(cells_are_editable && row_depth == !implicit_root && cell == row_info->cells.first)
+                                                            {
+                                                                cell_params.flags |= TI_CellFlag_ExpanderPlaceholder;
+                                                            }
+                                                            else if(row_depth != 0 && cell == row_info->cells.first)
+                                                            {
+                                                                cell_params.flags |= TI_CellFlag_ExpanderSpace;
+                                                            }
+                                                        }
+
+                                                        // apply blank cell ghost text
+                                                        if(row_info->cells.first == row_info->cells.last &&
+                                                           cells_are_editable)
+                                                        {
+                                                            ghost_text = s("Fe Fi Fo Fum...");
+                                                            is_non_code = (!cell_selected || !ewv->text_editing);
+                                                            cell_params.flags &= ~(TI_CellFlag_Expander|TI_CellFlag_ExpanderSpace|TI_CellFlag_ExpanderPlaceholder);
+                                                        }
+
+                                                        // apply single-click activation
+                                                        if(is_activated_on_single_click)
+                                                        {
+                                                            cell_params.flags |= TI_CellFlag_SingleClickActivate;
+                                                        }
+
+                                                        // apply code styles
+                                                        if(is_non_code)
+                                                        {
+                                                            cell_params.flags &= ~TI_CellFlag_CodeContents;
+                                                        }
+
+                                                        // apply button styles
+                                                        if(is_button)
+                                                        {
+                                                            cell_params.flags |= TI_CellFlag_Button;
+                                                            cell_params.flags |= ~TI_CellFlag_NoBackground;
+                                                            if(row_depth == 0)
+                                                            {
+                                                                cell_params.flags &= ~TI_CellFlag_ExpanderSpace;
+                                                            }
+                                                        }
+
+                                                        // apply background
+                                                        if(has_background)
+                                                        {
+                                                            cell_params.flags &= ~TI_CellFlag_NoBackground;
+                                                        }
+
+                                                        // watch expression values -> lock
+#if 0
+                                                        if(cell_can_be_locked)
+                                                        {
+                                                            cell_params.flags |= TI_CellFlag_Lock;
+                                                        }
+#endif
+
+                                                        // apply toggle-switch
+                                                        if(is_toggle_switch)
+                                                        {
+                                                            cell_params.flags |= TI_CellFlag_ToggleSwitch;
+                                                            cell_params.toggled_out = &next_cell_toggled;
+                                                        }
+
+                                                        // apply slider
+                                                        if(is_slider)
+                                                        {
+                                                            cell_params.flags |= TI_CellFlag_Slider;
+                                                            cell_params.slider_value_out = &next_cell_slider_value;
+                                                        }
+
+                                                        // apply background override
+                                                        if(cell_background_color_override.w != 0)
+                                                        {
+                                                            cell_params.flags &= ~TI_CellFlag_NoBackground;
+                                                        }
+                                                    }
+
+                                                    // build
+                                                    if(cell_background_color_override.w != 0)
+                                                    {
+                                                        ui_push_background_color(cell_background_color_override);
+                                                    }
+                                                    UI_TextAlignment(cell->px != 0 ? UI_TextAlign_Center : UI_TextAlign_Left)
+                                                        TI_Font(is_non_code ? TI_FontSlot_Main : TI_FontSlot_Code)
+                                                    {
+                                                        sig = ti_cellf(&cell_params, "%S###%I64x_row_%I64x", ghost_text, cell_x, row_hash);
+                                                    }
+                                                    if(cell_background_color_override.w != 0)
+                                                    {
+                                                        ui_pop_background_color();
+                                                    }
+                                                    if(ui_is_focus_active() &&
+                                                       selection_table.min.x == selection_table.max.x && selection_table.min.y == selection_table.max.y &&
+                                                       cell_edit_state->cursor == cell_edit_state->mark)
+                                                    {
+                                                        String8 input = str8(cell_edit_state->input_buffer, cell_edit_state->input_size);
+                                                        //ti_set_autocomp_regs(cell->string, .ui_key = line_edit_key, .string = input, .cursor = cell_edit_state->cursor); @TODO
+                                                    }
+
+                                                    // apply browse
+                                                    if(browse_cell)
+                                                    {
+                                                        String8 current_path = ti_file_path_from_eval_string(scratch.arena, filter);
+                                                        ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                        if(!ti_watch_pt_match(ewv->cursor, cell_pt) && ewv->text_editing)
+                                                        {
+                                                            ti_cmd(TI_CmdKind_Accept);
+                                                        }
+                                                        ti_cmd(TI_CmdKind_FocusPanel);
+                                                        if(current_path.size != 0)
+                                                        {
+                                                            ti_cmd(TI_CmdKind_SetCurrentPath, .file_path = str8_chop_last_slash(current_path));
+                                                        }
+                                                        ti_cmd(TI_CmdKind_RunCommand, .cmd_name = ti_cmd_kind_info_table[TI_CmdKind_PickFilePath].string, .create_new = path_can_not_exist);
+                                                    }
+                                                }
+                                            }
+
+                                            ////////////////////////
+                                            // handle interactions
+                                            //
+                                            {
+                                            
+                                                // (normally) single-click -> move selection here
+                                                if(ui_pressed(sig))
+                                                {
+                                                    ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                    pressed = 1;
+                                                }
+
+                                                // activation (double-click normally, or single-click with special buttons)
+                                                if((!(cell_info.flags & TI_WatchCellFlag_ActivateWithSingleClick) && ui_double_clicked(sig)) ||
+                                                   ((cell_info.flags & TI_WatchCellFlag_ActivateWithSingleClick) && ui_clicked(sig)) ||
+                                                   (prefer_single_click_to_activate && ui_pressed(sig)) ||
+                                                   sig.f & UI_SignalFlag_KeyboardPressed)
+                                                {
+                                                    // kill if double-clickable cell
+                                                    if(!(cell_info.flags & TI_WatchCellFlag_ActivateWithSingleClick))
+                                                    {
+                                                        ui_kill_action();
+                                                    }
+
+                                                    // cell w/ a visualiser hook? ->
+                                                    // if keyboard: open in tab, if within tab
+                                                    // if double-click: focus this visualiser (with edit)
+                                                    if(cell->kind == TI_WatchCellKind_ViewUI &&
+                                                       cell_info.view_ui_rule != &ti_nil_view_ui_rule &&
+                                                       cell_view != &cfg_nil_node)
+                                                    {
+                                                        if(!view_is_floating && sig.f & UI_SignalFlag_KeyboardPressed)
+                                                        {
+                                                            cfg_node_unhook(ti_state->cfg, cell_view->parent, cell_view);
+                                                            cfg_node_insert_child(ti_state->cfg, view->parent, view, cell_view);
+                                                            ti_cmd(TI_CmdKind_FocusTab, .tab = cell_view->id);
+                                                        }
+                                                        else if(sig.f & UI_SignalFlag_DoubleClicked)
+                                                        {
+                                                            ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                            if(!ti_watch_pt_match(ewv->cursor, cell_pt) && ewv->text_editing)
+                                                            {
+                                                                ti_cmd(TI_CmdKind_Accept);
+                                                            }
+                                                            ti_cmd(TI_CmdKind_Edit);
+                                                        }
+                                                    }
+
+                                                    // this watch window a lister? -> move cursor & edit or accept
+                                                    else if(cfg_node_child_from_string(view, s("lister")) != &cfg_nil_node ||
+                                                            cfg_node_child_from_string(view, s("autocomplete")) != &cfg_nil_node)
+                                                    {
+                                                        ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                        if(cell_info.flags & TI_WatchCellFlag_CanEdit)
+                                                        {
+                                                            // @hack - we really want navigations to be event-like but we need
+                                                            // to insert a dumb no-op here so that the "rugpull" cursor move can take effect
+                                                            // before the edit command we're queueing up...
+                                                            ti_cmd(TI_CmdKind_Edit);
+                                                            ti_cmd(TI_CmdKind_Edit);
+                                                        }
+                                                        else
+                                                        {
+                                                            ti_cmd(TI_CmdKind_Edit);
+                                                            ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                            ti_cmd(TI_CmdKind_Accept);
+                                                        }
+                                                    }
+
+                                                    // has a command name? -> push command
+                                                    else if(cell_info.cmd_name.size != 0)
+                                                    {
+                                                        String8 cmd_name = cell_info.cmd_name;
+                                                        TI_Cmd_Kind_Info *cmd_kind_info = ti_cmd_kind_info_from_string(cmd_name);
+                                                        TI_RegsScope()
+                                                        {
+                                                            TI_RegSlot ctx_filled_reg_slot = ti_regs_fill_slot_from_cell_ctx(ctx_expr, row);
+                                                            if(ctx_filled_reg_slot == cmd_kind_info->query.slot || !(cmd_kind_info->query.flags & TI_QueryFlag_Required))
+                                                            {
+                                                                ti_push_cmd(cmd_name, ti_regs());
+                                                            }
+                                                            else
+                                                            {
+                                                                ti_cmd(TI_CmdKind_RunCommand, .cmd_name = cmd_name);
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // can edit? -> begin editing
+                                                    else if(!(sig.f & UI_SignalFlag_KeyboardPressed) && cell_info.flags & TI_WatchCellFlag_CanEdit)
+                                                    {
+                                                        ewv->next_cursor = ewv->next_mark = cell_pt;
+                                                        if(!ti_watch_pt_match(ewv->cursor, cell_pt))
+                                                        {
+                                                            // TODO: see above @hack
+                                                            ti_cmd(TI_CmdKind_Edit);
+                                                        }
+                                                        ti_cmd(TI_CmdKind_Edit);
+                                                    }
+
+                                                    // can expand? -> expand
+                                                    else if(sig.f & UI_SignalFlag_KeyboardPressed && row_is_expandable)
+                                                    {
+                                                        next_row_expanded = !row_expanded;
+                                                    }
+
+                                                    // other cases, but this watch window is floating, and this has a cfg/entity? -> push query
+                                                    else if(view_is_floating && (cell_info.cfg != &cfg_nil_node))
+                                                    {
+                                                        ti_cmd(TI_CmdKind_CancelAllQueries);
+                                                        ti_cmd(TI_CmdKind_PushQuery, .string = cell->string);
+                                                    }
+
+                                                    // is file? -> switch to file
+                                                    else if(cell_info.file_path.size != 0)
+                                                    {
+                                                        // todo
+                                                    }
+                                                }
+
+                                                // hovering with error tooltip -> show tooltip
+                                                if(ui_hovering(sig) && cell_info.error_tooltip.size != 0) UI_Tooltip
+                                                {
+                                                    UI_PrefWidth(ui_children_sum(1)) ti_error_label(cell_info.error_tooltip);
+                                                }
+                                            }
+
+
+                                            /////////////////////
+                                            // commit toggle changes
+                                            //
+
+                                            /////////////////////
+                                            // commit slider changes
+                                            //
+
+                                            /////////////////////
+                                            // bump x pixel coordinates
+                                            //
+                                            cell_x_px = next_cell_x_px;
+
+                                            if(row_depth > 0)
+                                            {
+                                                ui_pop_tag();
+                                            }
+                                        }
                                     }
 
-                                    
+                                    //////////////////////
+                                    // commit expansion state changes
+                                    //
                                 }
                             }
                         }
                     }
                 }
+
+                /////////////////////
+                // fill registers
+                if(cfg_node_child_from_string(view, s("lister")) == &cfg_nil_node)
+                {
+                    // ....
+                }
+
+                ////////////////////
+                // general table-wide press logic
+                //
+                if(pressed)
+                {
+                    ti_cmd(TI_CmdKind_FocusPanel);
+                }
+
+                //////////////////////
+                // disable query if text editing is occurring
+                //
+                vs->contents_are_focused = ewv->text_editing;
+
+                ti_store_view_scroll_pos(scroll_pos);
             }
+            scratch_end(scratch);
         }
 
         ///////////////////////
@@ -1128,6 +2415,14 @@ internal UI_Scroll_Pt2 ti_view_scroll_pos(void)
     CFG_Node *view = cfg_node_from_id(ti_regs()->view);
     TI_View_State *view_state = ti_view_state_from_cfg(view);
     return view_state->scroll_pos;
+}
+
+internal TI_Viz_View *
+ti_view_viz_view(void)
+{
+    CFG_Node *view = cfg_node_from_id(ti_regs()->view);
+    TI_View_State *view_state = ti_view_state_from_cfg(view);
+    return view_state->viz_view;
 }
 
 internal String8 ti_view_query_cmd(void)
@@ -2087,12 +3382,14 @@ internal void ti_window_frame(void)
                     if (q->regs->cmd_name.size == 0)
                     {
                         String8 expr = q->regs->expr;
-                        TI_Query_Item_List items = ti_query_items_from_string(scratch.arena, expr, str8_zero());
+                        // @todo
+#if 0
                         if (items.count == 0)
                         {
                             top_query = q->next;
                             remove_q_count = q_count+1;
                         }
+#endif
                     }
 
                     // close if anchor box is gone
@@ -2189,8 +3486,9 @@ internal void ti_window_frame(void)
                 cfg_node_new_replace(ti_state->cfg, expr, query_expr);
 
                 // evaluate query expression
-                TI_Query_Item_List items = ti_query_items_from_string(scratch.arena, query_expr, ti_view_query_input());
+                TI_Query_Eval_List query_evals = ti_query_evals_from_string(scratch.arena, query_expr);
 
+                // determine & store row-height setting
                 if (query_regs->do_big_rows)
                 {
                     f32 row_height = 5.f;
@@ -2201,10 +3499,13 @@ internal void ti_window_frame(void)
 
                 // compute query view's top-level rectangle
                 Rng2f32 rect = {0};
+                TI_RegsScope(.view = view->id, .tab = 0)
                 {
                     f32 row_height_px = ui_top_font_size()*ti_setting_f32_from_name(str8_lit("row_height"));
                     Vec2f32 content_rect_center = center_2f32(content_rect);
                     Vec2f32 content_rect_dim = dim_2f32(content_rect);
+                    ti_viz_key_set_expansion(ti_view_viz_view(), ti_viz_key_root(), ti_viz_key_make(ti_viz_hash_from_key(ti_viz_key_root()), 1), 1);
+                    TI_Viz_Block_Tree predicted_block_tree = ti_viz_block_tree_from_eval_list(scratch.arena, ti_view_viz_view(), ti_view_query_input(), query_evals);
                     f32 query_width_px = floor_f32(content_rect_dim.x*0.35f);
                     f32 max_query_height_px = content_rect_dim.y*0.8f;
                     if (is_small)
@@ -2225,7 +3526,7 @@ internal void ti_window_frame(void)
                                                         .initial = (f32)!!vs->query_is_open,
                                                         .epsilon = 0.001f,
                                                         .rate = ti_state->menu_animation_rate);
-                        query_height_px = row_height_px*items.count + ui_top_px_height()*search_row_open_t;
+                        query_height_px = row_height_px*(predicted_block_tree.total_row_count - !root_is_explicit) + ui_top_px_height()*search_row_open_t;
                         query_height_px = Min(query_height_px, max_query_height_px);
                     }
                     rect = r2f32p(content_rect_center.x - query_width_px/2,
@@ -4650,6 +5951,8 @@ internal void ti_window_frame(void)
 NO_OPTIMIZE_END
 #endif
 
+
+
 //////////////////////////
 // Colors, Fonts, Config
 
@@ -4859,28 +6162,55 @@ internal void ti_regs_fill_slot_from_string(TI_RegSlot slot, String8 query_expr,
         case TI_RegSlot_Tab:
         case TI_RegSlot_View:
         case TI_RegSlot_PrevTab:
-        case TI_RegSlot_DstPanel: {
+        case TI_RegSlot_DstPanel:
+        {
+            Temp scratch = scratch_begin(0, 0);
+            bool32 good = 0;
+            if(!good && str8_match(str8_prefix(string, 1), str8_lit("$"), 0))
             {
-                bool32 good = 0;
-                if(!good && str8_match(str8_prefix(string, 1), str8_lit("$"), 0))
+                String8 numeric_part = str8_skip(string, 1);
+                CFG_ID id = u64_from_str8(numeric_part, 16);
+                ti_regs()->cfg = id;
+                good = 1;
+            }
+            if(!good && query_expr.size != 0)
+            {
+                CFG_Node *immediate = ti_immediate_cfg_from_keyf("###regs_fill_slot_view");
+                CFG_Node *view = cfg_node_newf(ti_state->cfg, immediate, "watch");
+                cfg_node_newf(ti_state->cfg, view, "lister");
+                TI_View_State *vs = ti_view_state_from_cfg(view);
+                TI_Viz_View *viz_view = vs->viz_view;
                 {
-                    String8 numeric_part = str8_skip(string, 1);
-                    CFG_ID id = u64_from_str8(numeric_part, 16);
-                    ti_regs()->cfg = id;
-                    good = 1;
-                }
-                if(!good && query_expr.size != 0)
-                {
-                    Temp scratch = scratch_begin(0, 0);
-                    TI_Query_Item_List items = ti_query_items_from_string(scratch.arena, query_expr, string);
-                    if(items.count != 0)
+                    ti_viz_key_set_expansion(viz_view, ti_viz_key_root(), ti_viz_key_make(ti_viz_hash_from_key(ti_viz_key_root()), 1), 1);
+                    TI_Query_Eval_List evals = ti_query_evals_from_string(scratch.arena, query_expr);
+                    TI_Viz_Block_Tree block_tree = {0};
+                    TI_Viz_Block_Range_List block_ranges = {0};
+                    // TODO: @cleanup we only need to do this because we implicitly use
+                    // view info in the block tree build via tide-layer eval hooks, but we
+                    // should really keenp all parameterization info in eval views themselves,
+                    // to not couple block tree building with frontend state...
+                    TI_RegsScope(.window = 0, .panel = 0, .view = view->id)
                     {
-                        ti_regs()->cfg = items.first->cfg;
+                        block_tree = ti_viz_block_tree_from_eval_list(scratch.arena, viz_view, string, evals);
+                        block_ranges = ti_viz_block_range_list_from_tree(scratch.arena, &block_tree);
+                        if(block_ranges.first != 0)
+                        {
+                            block_ranges.count -= 1;
+                            block_ranges.first = block_ranges.first->next;
+                        }
                     }
+                    TI_Viz_Row *row = ti_viz_row_from_num(scratch.arena, viz_view, &block_ranges, 1);
+                    ti_regs()->cfg = evals.first->cfg;
                     good = (ti_regs()->cfg != 0);
-                    scratch_end(scratch);
                 }
             }
+            if(!good)
+            {
+                TI_Query_Eval_List evals = ti_query_evals_from_string(scratch.arena, string);
+                ti_regs()->cfg = evals.first->cfg;
+                good = (ti_regs()->cfg != 0);
+            }
+            scratch_end(scratch);
         } break;
     }
 }
@@ -5368,6 +6698,7 @@ internal void ti_frame(void)
                 next = vs->hash_next;
                 if (vs->last_frame_index_touched+2 < ti_state->frame_index)
                 {
+                    ti_viz_view_release(vs->viz_view);
                     for (TI_Arena_Ext *ext = vs->first_arena_ext; ext != 0; ext = ext->next)
                     {
                         arena_release(ext->arena);
@@ -7055,6 +8386,25 @@ internal void ti_frame(void)
                         if(ws != &ti_nil_window_state)
                         {
                             ws->window_layout_reset = 1;
+                        }
+                    }break;
+
+                    // pick file paths
+                    case TI_CmdKind_PickFilePath:
+                    {
+                        CFG_Node *window = cfg_node_from_id(ti_regs()->window);
+                        TI_Window_State *ws = ti_window_state_from_cfg(window);
+                        {
+                            UI_Event evt = {0};
+                            evt.kind   = UI_EventKind_Text;
+                            evt.string = ti_regs()->file_path;
+                            ui_event_list_push(scratch.arena, &ws->ui_events, &evt);
+                        }
+                        {
+                            UI_Event evt = {0};
+                            evt.kind = UI_EventKind_Press;
+                            evt.slot = UI_EventActionSlot_Accept;
+                            ui_event_list_push(scratch.arena, &ws->ui_events, &evt);
                         }
                     }break;
           

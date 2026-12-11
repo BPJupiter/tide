@@ -25,7 +25,7 @@ str8_lit_comp(""),
 str8_lit_comp(""),
 };
 
-TI_Vocab_Info ti_vocab_info_table[157] =
+TI_Vocab_Info ti_vocab_info_table[158] =
 {
 {str8_lit_comp("view"), str8_lit_comp("views"), str8_lit_comp("View"), str8_lit_comp("Views"), TI_IconKind_Binoculars},
 {str8_lit_comp("target"), str8_lit_comp("targets"), str8_lit_comp("Target"), str8_lit_comp("Targets"), TI_IconKind_Target},
@@ -173,6 +173,7 @@ TI_Vocab_Info ti_vocab_info_table[157] =
 {str8_lit_comp("enable_target"), str8_lit_comp(""), str8_lit_comp("Enable Target"), str8_lit_comp(""), TI_IconKind_CheckFilled},
 {str8_lit_comp("disable_target"), str8_lit_comp(""), str8_lit_comp("Disable Target"), str8_lit_comp(""), TI_IconKind_CheckHollow},
 {str8_lit_comp("remove_target"), str8_lit_comp(""), str8_lit_comp("Remove Target"), str8_lit_comp(""), TI_IconKind_Trash},
+{str8_lit_comp("pick_file_path"), str8_lit_comp(""), str8_lit_comp("Pick File Path"), str8_lit_comp(""), TI_IconKind_FileOutline},
 {str8_lit_comp("push_query"), str8_lit_comp(""), str8_lit_comp("Push Query"), str8_lit_comp(""), TI_IconKind_Null},
 {str8_lit_comp("complete_query"), str8_lit_comp(""), str8_lit_comp("Complete Query"), str8_lit_comp(""), TI_IconKind_Null},
 {str8_lit_comp("cancel_query"), str8_lit_comp(""), str8_lit_comp("Cancel Query"), str8_lit_comp(""), TI_IconKind_Null},
@@ -291,7 +292,7 @@ Rng1u64 ti_reg_slot_range_table[33] =
 {OffsetOf(TI_Regs, wm_event), OffsetOf(TI_Regs, wm_event) + sizeof(WM_Event *)},
 };
 
-TI_Cmd_Kind_Info ti_cmd_kind_info_table[140] =
+TI_Cmd_Kind_Info ti_cmd_kind_info_table[141] =
 {
 {0},
 { str8_lit_comp("exit"), str8_lit_comp("Exits the TIDE program."), str8_lit_comp("quit,close,abort"), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*1, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*0)|(TI_QueryFlag_Required*0), TI_RegSlot_Null, str8_lit_comp("")}},
@@ -422,6 +423,7 @@ TI_Cmd_Kind_Info ti_cmd_kind_info_table[140] =
 { str8_lit_comp("enable_target"), str8_lit_comp("Enables a target. In addition to all targets currently enabled."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*1, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*1)|(TI_QueryFlag_Required*1), TI_RegSlot_Cfg, str8_lit_comp("query:targets")}},
 { str8_lit_comp("disable_target"), str8_lit_comp("Disables a target."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*1, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*1)|(TI_QueryFlag_Required*1), TI_RegSlot_Cfg, str8_lit_comp("query:targets")}},
 { str8_lit_comp("remove_target"), str8_lit_comp("Removes a target."), str8_lit_comp("delete"), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*1, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*1)|(TI_QueryFlag_Required*1), TI_RegSlot_Cfg, str8_lit_comp("query:targets")}},
+{ str8_lit_comp("pick_file_path"), str8_lit_comp("Opens the file browser to pick a file, then inserts that file's path as text."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*1, {(TI_QueryFlag_AllowFiles*1)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*1)|(TI_QueryFlag_Required*1), TI_RegSlot_FilePath, str8_lit_comp("folder:\"$input\"")}},
 { str8_lit_comp("push_query"), str8_lit_comp("Opens a new temporary query interface."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*0, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*0)|(TI_QueryFlag_Required*0), TI_RegSlot_Null, str8_lit_comp("")}},
 { str8_lit_comp("complete_query"), str8_lit_comp("Completes and closes a query."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*0, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*0)|(TI_QueryFlag_Required*0), TI_RegSlot_Null, str8_lit_comp("")}},
 { str8_lit_comp("cancel_query"), str8_lit_comp("Closes a query."), str8_lit_comp(""), str8_lit_comp(""),  TI_CmdKindFlag_ListInUI*0, {(TI_QueryFlag_AllowFiles*0)|(TI_QueryFlag_AllowFolders*0)|(TI_QueryFlag_CodeInput*0)|(TI_QueryFlag_KeepOldInput*0)|(TI_QueryFlag_SelectOldInput*0)|(TI_QueryFlag_Floating*0)|(TI_QueryFlag_Required*0), TI_RegSlot_Null, str8_lit_comp("")}},

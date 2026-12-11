@@ -4,7 +4,29 @@
 #ifndef TIDE_CORE_H
 #define TIDE_CORE_H
 
-///////////////////
+typedef u32 TI_VizStringFlags;
+typedef struct TI_Viz_View TI_Viz_View;
+
+//////////////////////
+// Query Evaluation Spaces
+
+typedef u64 TI_EvalSpaceKind;
+enum
+{
+    TI_EvalSpaceKind_Null,
+    TI_EvalSpaceKind_File,
+    TI_EvalSpaceKind_FileSystem,
+    TI_EvalSpaceKind_HashStoreKey,
+    TI_EvalSpaceKind_MetaQuery,
+    TI_EvalSpaceKind_MetaCfg,
+    TI_EvalSpaceKind_MetaCmd,
+    TI_EvalSpaceKind_MetaTheme,
+    TI_EvalSpaceKind_MetaView,
+    TI_EvalSpaceKind_MetaCtrlEntity,
+    TI_EvalSpaceKind_MetaUnattachedProcess,
+};
+
+/////////////////////
 // View UI Hook Types
 
 #define TI_VIEW_UI_FUNCTION_SIG(name) void name(Rng2f32 rect)
@@ -117,6 +139,9 @@ struct TI_View_State
 
     // scroll position
     UI_Scroll_Pt2 scroll_pos;
+
+    // viz view state
+    TI_Viz_View *viz_view;
 
     // view-lifetime allocation & user data extensions
     Arena *arena;
@@ -338,6 +363,7 @@ struct TI_State {
     // unpacked settings (cached, because they need to be used
     // earlier than setting evaluation is legal in a frame)
     bool32 alt_menu_bar_enabled;
+    TI_VizStringFlags viz_base_string_flags;
 
     // animation rates
     f32 catchall_animation_rate;
@@ -567,6 +593,7 @@ internal void ti_view_ui(Rng2f32 rect);
 // view info extraction
 internal Arena *ti_view_arena(void);
 internal UI_Scroll_Pt2 ti_view_scroll_pos(void);
+internal TI_Viz_View *ti_view_viz_view(void);
 internal String8 ti_view_query_cmd(void);
 internal String8 ti_view_query_input(void);
 internal String8 ti_view_setting_from_name(String8 string);

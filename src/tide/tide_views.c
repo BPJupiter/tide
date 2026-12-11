@@ -1,3 +1,150 @@
+////////////////////
+// Watch View Functions
+
+// cell building
+internal u64
+ti_id_from_watch_cell(TI_Watch_Cell *cell)
+{
+    u64 result = 5381;
+    result = u64_hash_from_seed_str8(result, str8_struct(&cell->kind));
+    result = u64_hash_from_seed_str8(result, str8_struct(&cell->index));
+    if(cell->index != 0)
+    {
+        result = u64_hash_from_seed_str8(result, str8_struct(&cell->default_pct));
+    }
+    return result;
+}
+
+// watch view points <-> table coordinates
+internal bool32
+ti_watch_pt_match(TI_Watch_Pt a, TI_Watch_Pt b)
+{
+    return (ti_viz_key_match(a.parent_key, b.parent_key) &&
+            ti_viz_key_match(a.key, b.key) &&
+            a.cell_id == b.cell_id);
+}
+
+internal TI_Watch_Pt
+ti_watch_pt_from_table(TI_Viz_Block_Range_List *block_ranges, Vec2s64 table)
+{
+    TI_Watch_Pt pt = {0};
+    {
+        Temp scratch = scratch_begin(0, 0);
+        TI_Viz_Row *row = ti_viz_row_from_num(scratch.arena, ti_view_viz_view(), block_ranges, (u64)table.y);
+        TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+        {
+            s64 x = 0;
+            for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, x += 1)
+            {
+                if(x == table.x)
+                {
+                    pt.cell_id = ti_id_from_watch_cell(cell);
+                    break;
+                }
+            }
+        }
+        pt.key = row->key;
+        pt.parent_key = row->block->key;
+        scratch_end(scratch);
+    }
+    return pt;
+}
+
+internal Vec2s64
+ti_table_from_watch_pt(TI_Viz_Block_Range_List *block_ranges, TI_Watch_Pt pt)
+{
+    Vec2s64 table = {0};
+    {
+        Temp scratch = scratch_begin(0, 0);
+        u64 num = ti_viz_num_from_key(block_ranges, pt.key);
+        TI_Viz_Row *row = ti_viz_row_from_num(scratch.arena, ti_view_viz_view(), block_ranges, num);
+        TI_Watch_Row_Info row_info = ti_watch_row_info_from_row(scratch.arena, row);
+        table.x = 0;
+        {
+            s64 x = 0;
+            for(TI_Watch_Cell *cell = row_info.cells.first; cell != 0; cell = cell->next, x += 1)
+            {
+                u64 cell_id = ti_id_from_watch_cell(cell);
+                if(cell_id == pt.cell_id)
+                {
+                    table.x = x;
+                    break;
+                }
+            }
+        }
+        table.y = (s64)num;
+        scratch_end(scratch);
+    }
+    return table;
+}
+
+
+// row -> info
+internal TI_Watch_Row_Info
+ti_watch_row_info_from_row(Arena *arena, TI_Viz_Row *row)
+{
+    TI_Watch_Row_Info info =
+    {
+        .can_expand       = ti_viz_row_is_expandable(row),
+        .group_cfg_parent = &cfg_nil_node,
+        .group_cfg_child  = &cfg_nil_node,
+        .view_ui_rule     = &ti_nil_view_ui_rule,
+    };
+
+    // @todo
+
+    return info;
+}
+
+// row * cell -> info
+internal TI_Watch_Row_Cell_Info
+ti_info_from_watch_row_cell(Arena *arena, TI_Viz_Row *row, TI_VizStringFlags string_flags, TI_Watch_Row_Info *row_info, TI_Watch_Cell *cell, FNT_Tag font, f32 font_size, f32 max_size_px)
+{
+    Temp scratch = scratch_begin(&arena, 1);
+    TI_Watch_Row_Cell_Info result =
+    {
+        .flags = cell->flags,
+        .view_ui_rule = &ti_nil_view_ui_rule,
+        .cfg = &cfg_nil_node,
+    };
+
+    // @todo
+
+    scratch_end(scratch);
+    return result;
+}
+
+// cell -> fill registers via context
+internal TI_RegSlot
+ti_regs_fill_slot_from_cell_ctx(String8 root_ctx_expr, TI_Viz_Row *row)
+{
+    TI_RegSlot ctx_filled_reg_slot = TI_RegSlot_Null;
+    // @todo
+    return ctx_filled_reg_slot;
+}
+
+
+// table coordinates -> text edit state
+internal TI_Watch_View_Text_Edit_State *
+ti_watch_view_text_edit_state_from_pt(TI_Watch_View_State *wv, TI_Watch_Pt pt)
+{
+    TI_Watch_View_Text_Edit_State *result = &wv->dummy_text_edit_state;
+    if(wv->text_edit_state_slots_count != 0 && wv->text_editing != 0)
+    {
+        u64 hash = ti_viz_hash_from_key(pt.key);
+        u64 slot_idx = hash%wv->text_edit_state_slots_count;
+        for(TI_Watch_View_Text_Edit_State *s = wv->text_edit_state_slots[slot_idx]; s != 0; s = s->pt_hash_next)
+        {
+            if(ti_watch_pt_match(pt, s->pt))
+            {
+                result = s;
+                break;
+            }
+        }
+    }
+    return result;
+}
+
 /////////////////////
 // null @view_hook_impl
 

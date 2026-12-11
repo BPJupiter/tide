@@ -30,7 +30,7 @@ TI_ViewTabFastPathTable:
     {Output   "Output"        output        text     "query:output"    List           }
     {Text     "Text"          text          text     ""                FileOutline    }
     {Bitmap   "Bitmap"        bitmap        bitmap   ""                Bitmap         }
-    {WorldMap "World Map"     worldmap      worldmap ""                Bitmap        }
+    {WorldMap "World Map"     worldmap      worldmap ""                Bitmap         }
 }
 
 @table(name   display_name   name_lower   icon)
@@ -693,6 +693,9 @@ TI_CmdTable:    //               |   |        |              |                  
     {EnableTarget                 0   1        1              "query:targets"    Cfg         0  0  0  0  0  1  1                            CheckFilled           "enable_target"             "Enable Target"                  "Enables a target. In addition to all targets currently enabled."                                                ""                               ""        }
     {DisableTarget                0   1        1              "query:targets"    Cfg         0  0  0  0  0  1  1                            CheckHollow           "disable_target"            "Disable Target"                 "Disables a target."                                                                                             ""                               ""        }
     {RemoveTarget                 0   1        1              "query:targets"    Cfg         0  0  0  0  0  1  1                            Trash                 "remove_target"             "Remove Target"                  "Removes a target."                                                                                              "delete"                         ""        }
+
+    // queries
+    {PickFilePath                 0   1        0              `folder:\\"$input\\"` FilePath 1  0  0  0  0  1  1                            FileOutline           "pick_file_path"            "Pick File Path"                 "Opens the file browser to pick a file, then inserts that file's path as text."                                  ""                               ""        }
 
     // query stack
     {PushQuery                    0   0        0              ""                 Null        0  0  0  0  0  0  0                            Null                  "push_query"                "Push Query"                     "Opens a new temporary query interface."                                                                         ""                               ""        }
