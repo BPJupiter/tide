@@ -1,17 +1,27 @@
 
-///////////////////
-// Built-In Command Tables
+////////////////////
+// Network Functions
 
-@table(name)
-M_CmdTable:
-{
-    {Attach                                                                                                                                            }
-}
-
-@enum M_CmdKind:
+@enum M_NetworkFunctionKind:
 {
     Null,
-    @expand(M_CmdTable a) `$(a.name)`,
+    @expand(W32_NetworkFunctionTable a) `Win32$(a.name)`,
+    @expand(LNX_NetworkFunctionTable a) `Linux$(a.name)`,
     COUNT,
 }
+
+@enum2string_switch(M_NetworkFunctionKind)
+m_string_from_network_function_kind:
+{
+    @expand(W32_NetworkFunctionTable a) `case M_NetworkFunctionKind_Win32$(a.name):{result = str8_lit("$(a.name)");}break`;
+    @expand(LNX_NetworkFunctionTable a) `case M_NetworkFunctionKind_Linux$(a.name):{result = str8_lit("$(a.name)");}break`;
+}
+
+@data(OperatingSystem) m_network_function_kind_os_table:
+{
+    `OperatingSystem_Null`;
+    @expand(W32_NetworkFunctionTable a) `OperatingSystem_Windows`;
+    @expand(LNX_NetworkFunctionTable a) `OperatingSystem_Linux`;
+}
+
 

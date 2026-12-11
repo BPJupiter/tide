@@ -1,0 +1,61 @@
+#ifndef MEASUREMENT_ENGINE_USER_H
+#define MEASUREMENT_ENGINE_USER_H
+
+//////////////////
+// Ctrl -> User Event Types
+
+typedef enum M_EventKind
+{
+    M_EventKind_Null,
+    M_EventKind_Error,
+
+    // listening
+    M_EventKind_StartedListening,
+    M_EventKind_StoppedListening,
+
+    // connection
+    M_EventKind_OpenedConnection,
+    M_EventKind_ClosedConnection,
+
+    // sending and receiving
+    M_EventKind_Send,
+    M_EventKind_Recv,
+
+    M_EventKind_COUNT,
+} M_EventKind;
+
+typedef struct M_Event M_Event;
+struct M_Event
+{
+    // metadata
+    u64 timestamp;
+
+    // bundle
+    M_Socket socket;
+    M_EventKind kind;
+    M_NetworkFunctionKind network_function_kind;
+    NET_Protocol protocol;
+    NET_Endpoint source_endpoint;
+    NET_Endpoint target_endpoint;
+    String8_List payloads; // broken (no pointers in shared-memory, dummy!)
+
+    String8 string; // broken, see above
+    OperatingSystem os;
+};
+
+typedef struct M_Event_Node M_Event_Node;
+struct M_Event_Node
+{
+    M_Event_Node *next;
+    M_Event v;
+};
+
+typedef struct M_Event_List M_Event_List;
+struct M_Event_List
+{
+    M_Event_Node *first;
+    M_Event_Node *last;
+    u64 count;
+};
+
+#endif // MEAUSREMENT_ENGINE_USER_H

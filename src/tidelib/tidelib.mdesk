@@ -18,31 +18,6 @@ TL_HookTable:
     COUNT,
 }
 
-////////////////////
-// Network Functions
-
-@enum TL_NetworkFunctionKind:
-{
-    Null,
-    @expand(W32_NetworkFunctionTable a) `Win32$(a.name)`,
-    @expand(LNX_NetworkFunctionTable a) `Linux$(a.name)`,
-    COUNT,
-}
-
-@enum2string_switch(TL_NetworkFunctionKind)
-tl_string_from_network_function_kind:
-{
-    @expand(W32_NetworkFunctionTable a) `case TL_NetworkFunctionKind_Win32$(a.name):{result = str8_lit("$(a.name)");}break`;
-    @expand(LNX_NetworkFunctionTable a) `case TL_NetworkFunctionKind_Linux$(a.name):{result = str8_lit("$(a.name)");}break`;
-}
-
-@data(OperatingSystem) tl_network_function_kind_os_table:
-{
-    `OperatingSystem_Null`;
-    @expand(W32_NetworkFunctionTable a) `OperatingSystem_Windows`;
-    @expand(LNX_NetworkFunctionTable a) `OperatingSystem_Linux`;
-}
-
 @data(TL_HookKind) tl_network_function_kind_hook_kind_table:
 {
     `TL_HookKind_Null`;

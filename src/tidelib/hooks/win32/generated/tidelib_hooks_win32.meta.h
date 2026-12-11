@@ -35,5 +35,5 @@ internal int tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags);
 internal int tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen);
 internal int tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
 internal int tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
-internal TL_NetworkFunctionKind tl_w32_network_function_kind_from_hook(String8 hook_name);
+internal M_NetworkFunctionKind tl_w32_network_function_kind_from_hook(String8 hook_name);
 #endif // TIDELIB_HOOKS_WIN32_META_H

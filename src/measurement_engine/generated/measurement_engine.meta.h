@@ -9,11 +9,26 @@
 #ifndef MEASUREMENT_ENGINE_META_H
 #define MEASUREMENT_ENGINE_META_H
 
-typedef enum M_CmdKind
+typedef enum M_NetworkFunctionKind
 {
-M_CmdKind_Null,
-M_CmdKind_Attach,
-M_CmdKind_COUNT,
-} M_CmdKind;
+M_NetworkFunctionKind_Null,
+M_NetworkFunctionKind_Win32send,
+M_NetworkFunctionKind_Win32sendto,
+M_NetworkFunctionKind_Win32WSASend,
+M_NetworkFunctionKind_Win32WSASendTo,
+M_NetworkFunctionKind_Win32recv,
+M_NetworkFunctionKind_Win32recvfrom,
+M_NetworkFunctionKind_Win32WSARecv,
+M_NetworkFunctionKind_Win32WSARecvFrom,
+M_NetworkFunctionKind_Linuxsend,
+M_NetworkFunctionKind_Linuxrecv,
+M_NetworkFunctionKind_COUNT,
+} M_NetworkFunctionKind;
+
+internal String8 m_string_from_network_function_kind(M_NetworkFunctionKind v);
+C_LINKAGE_BEGIN
+extern OperatingSystem m_network_function_kind_os_table[11];
+
+C_LINKAGE_END
 
 #endif // MEASUREMENT_ENGINE_META_H

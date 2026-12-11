@@ -5,5 +5,7 @@
 #define MEASUREMENT_ENGINE_INC_H
 
 #include "measurement_engine_core.h"
+#include "measurement_engine_user.h"
+#include "measurement_engine_ctrl.h"
 
 #endif // MEASUREMENT_ENGINE_INC_pH

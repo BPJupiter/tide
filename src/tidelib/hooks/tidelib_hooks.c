@@ -19,7 +19,7 @@ TL_CORE_HOOK_FUNCTION_DEF(send)
     Temp scratch = scratch_begin(0, 0);
     
     u64 result = 0;
-    tl_enqueue(network_event_queue, bundle);
+    m_event_enqueue(tl_state->c2u_queue, event);
     
     scratch_end(scratch);
     return result;
@@ -30,7 +30,7 @@ TL_CORE_HOOK_FUNCTION_DEF(recv)
     Temp scratch = scratch_begin(0, 0);
 
     u64 result = 0;
-    tl_enqueue(network_event_queue, bundle);
+    m_event_enqueue(tl_state->c2u_queue, event);
 
     scratch_end(scratch);
     return result;

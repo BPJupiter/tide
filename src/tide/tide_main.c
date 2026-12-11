@@ -1,47 +1,18 @@
 // Copyright (c) Frances Telfar
 // Licensed under the PolyForm Noncommercial License (https://polyformproject.org/licenses/noncommercial/1.0.0)
 
-//////////////////////////////////
-//~ fbt: pushing for an ALPHA 0.1.0 release TODO notes:
+//////////////////////////////////////
+//~fbt: Pushing for an ALPHA 0.1.0 release TODO notes:
 //
-//- ui
-// [ ] register an EXE that can be launched by the proxy
-// [ ] geojson handling of cable data
-// [ ] display cables
-// [ ] interaction with submarine cables on the map
-// [ ] create a view of submarine cable data such as build date, length, owners, suppliers, website, and landing points
-// [ ] traceroute visualisation
-// [ ] information on networked requests (DNS, hops, rtt information)
-//
-//- measurement engine
-// [ ] measurement caching
-// [ ] check hops against "disabled" endpoints & drop/fallback
-// [ ] socks5 proxy
-//
-//- network library detours
-// [ ] detour API calls
-// [ ] DLL IPC with measurement engine
-//
+//- measurement_engine:
+// [ ] per-function toggles
+// [ ] measure subprocesses by hooking NtCreateUserProcess
 
-//////////////////////////////
-//~ fbt: recently completed
-//
-// [x] DNS layer
-// [x] port NET layer from raddbg SOCK layer
-// [x] world map
-
-///////////////////
+////////////////////
 // Build Options
 
 #define BUILD_TITLE "TIDE"
 #define OS_FEATURE_GRAPHICAL 1
-
-#define WM_INIT_MANUAL  1
-#define FP_INIT_MANUAL  1
-#define R_INIT_MANUAL   1
-#define FNT_INIT_MANUAL 1
-#define TI_INIT_MANUAL  1
-
 #define ARENA_TABLE_DEBUG BUILD_DEBUG
 
 //////////////
@@ -49,126 +20,57 @@
 
 #include "base/base_inc.h"
 #include "win32/win32_inc.h"
-#include "artifact_cache/artifact_cache.h"
-#include "mdesk/mdesk.h"
-#include "net/net_inc.h"
-#include "dns/dns_inc.h"
-#include "window_manager/window_manager_inc.h"
+#include "hooks/hooks_inc.h"
 #include "shell/shell_inc.h"
-#include "config/config_inc.h"
-#include "content/content.h"
-#include "file_stream/file_stream.h"
-#include "text/text.h"
-#include "mutable_text/mutable_text.h"
-#include "measurement_engine/measurement_engine_inc.h"
+#include "net/net_inc.h"
+#include "window_manager/window_manager_inc.h"
 #include "font_provider/font_provider_inc.h"
 #include "render/render_inc.h"
+#include "measurement_engine/measurement_engine_inc.h"
 #include "font_cache/font_cache.h"
 #include "draw/draw.h"
 #include "ui/ui_inc.h"
-//#include "geo/geo_inc.h"
-#include "tide_inc.h"
+#include "tide/tide_inc.h"
 
 #include "base/base_inc.c"
-#include "artifact_cache/artifact_cache.c"
-#include "mdesk/mdesk.c"
-#include "net/net_inc.c"
-#include "dns/dns_inc.c"
-#include "window_manager/window_manager_inc.c"
+#include "win32/win32_inc.c"
+#include "hooks/hooks_inc.c"
 #include "shell/shell_inc.c"
-#include "config/config_inc.c"
-#include "content/content.c"
-#include "file_stream/file_stream.c"
-#include "text/text.c"
-#include "mutable_text/mutable_text.c"
+#include "net/net_inc.c"
+#include "window_manager/window_manager_inc.c"
 #include "measurement_engine/measurement_engine_inc.c"
 #include "font_provider/font_provider_inc.c"
 #include "render/render_inc.c"
 #include "font_cache/font_cache.c"
 #include "draw/draw.c"
 #include "ui/ui_inc.c"
-//#include "geo/geo_inc.c"
-#include "tide_inc.c"
+#include "tide/tide_inc.c"
 
-////////////////////////////////
-// Top Level Execution Types
+#define SCREEN_WIDTH 1600
+#define SCREEN_HEIGHT 900
 
-typedef enum ExecMode {
-    ExecMode_Normal,
-    ExecMode_Help,
-} ExecMode;
+//#define BACKGROUND_COLOR     v4f32(0.02f, 0.04f, 0.12f, 1.f)
+//#define BOX_BACKGROUND_COLOR v4f32(0.1f, 0.1f, 0.1f, 1.f)
+//#define DROP_SHADOW_COLOR    v4f32(0.1f, 0.01f, 0.01f, 1.f)
+//#define TEXT_COLOR           v4f32(0.9f, 0.9f, 0.9f, 1.f)
 
-///////////////////////////
+//////////////////////////
 // Per-Frame Entry Point
 
-internal bool32 frame(void)
+internal bool32
+frame(void)
 {
     ti_frame();
     return ti_state->quit;
 }
 
-/////////////////
-// Entry Point
-
-void entry_point(Cmd_Line *cmdline)
+internal void
+entry_point(Cmd_Line *cmdline)
 {
-    Temp scratch = scratch_begin(0, 0);
+    ti_init(cmdline);
 
-    // unpack command line arguments
-    ExecMode exec_mode = ExecMode_Normal;
-    if (cmd_line_has_flag(cmdline, str8_lit("?")) ||
-        cmd_line_has_flag(cmdline, str8_lit("help")))
+    for(bool32 quit = 0; !quit;)
     {
-        exec_mode = ExecMode_Help;
+        quit = update();
     }
-
-    // init log
-    g_logs_folder = cmd_line_string(cmdline, str8_lit("logs"));
-    if (g_logs_folder.size == 0)
-    {
-        String8 user_program_logs_data_path = get_process_info()->user_program_logs_data_path;
-        g_logs_folder = str8f(scratch.arena, "%S/app/logs", user_program_logs_data_path);
-    }
-    make_directory(g_logs_folder);
-
-    switch (exec_mode)
-    {
-        default:
-        case ExecMode_Normal:
-        {
-            // manual layer initialisation
-            {
-                wm_init();
-                fp_init();
-                r_init(cmdline);
-                fnt_init();
-                ti_init(cmdline);
-            }
-
-            // Main application loop
-            {
-                for (bool32 quit = false; !quit;)
-                {
-                    // update
-                    quit = update();
-                }
-            }
-        } break;
-
-        case ExecMode_Help:
-        {
-            sh_message(0,
-                       str8_lit("The TIDE Proxy - Help"),
-                       str8_lit("The following options may be used when starting the application from the command line:\n\n"
-                                "--user:<path>\n"
-                                "Use to specify the location of a user file which should be used. User files are used to store settings for users, inclulding window and panel setups and visual settings. If this file does not exist, it will be created as necessary. This file will be autosaved as user-related changes are math.\n\n"
-                                "--project:<path>\n"
-                                "Use to specify the location of a project file which should be used. Project files are used to store settings for workspace. If this file does not exist, it will be created as necessary. This file will be autosaved as project-related changed are made.\n\n"
-                                "--logs:<path>\n"
-                                "Overrides default path to the folder with logs.\n"
-                                ));
-        } break;
-    }
-
-    scratch_end(scratch);
 }
