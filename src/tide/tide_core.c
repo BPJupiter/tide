@@ -25,6 +25,7 @@ ti_init(Cmd_Line *cmdline)
     // initialise graphical state and create window
     Arena *arena = arena_alloc();
     ti_state = push_array(arena, TI_State, 1);
+    ti_state->arena = arena;
     ti_state->c2u_arena = arena_alloc();
     ti_state->os_window = wm_window_open(r2f32p(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
                                       WM_WindowFlag_UseDefaultPosition,
@@ -34,15 +35,22 @@ ti_init(Cmd_Line *cmdline)
     ti_state->font = fnt_tag_from_path(s("P:/tide/data/Inconsolata-Regular.ttf"));
     ti_state->font_size = 16.f;
 
-
-    // create suspended child process
-    ti_state->exe = cmdline->inputs.first->string;
+    // set paths
+    ti_state->exe = cmdline->inputs.first->string;//full_path_from_path(ti_state->arena, cmdline->inputs.first->string);
     String8 dll_path = s("P:/tide/build/tidelib.dll");
-    HK_Process_Info process = hk_parent_create_process_with_dll(ti_state->exe, str8_zero(), str8_zero(), dll_path);
+    
+    // create suspended child process
+    String8_List child_cmds = {0};
+    String8 identifier_hash = str8f(scratch.arena, "%I64u", u64_hash_from_str8(ti_state->exe));
+    String8_Node *c2u_id_opt = str8_list_push(scratch.arena, &child_cmds, str8_cat(scratch.arena, s("--tide_c2u_id="), identifier_hash));
+    String8_Node *u2c_id_opt = str8_list_push(scratch.arena, &child_cmds, str8_cat(scratch.arena, s("--tide_u2c_id="), identifier_hash));
+    String8 child_cmdline = str8_list_join(scratch.arena, &child_cmds, &(String_Join){.sep = s(" ")});
+    HK_Process_Info process = hk_parent_create_process_with_dll(ti_state->exe, child_cmdline, str8_zero(), dll_path);
 
     // initialise shared memory
-    String8 identifier = str8f(scratch.arena, "%I32u", process.pid);
-    ti_state->c2u_queue = m_event_queue_alloc(.memory_name_identifier = identifier);
+    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), identifier_hash);
+    ti_state->c2u_memory_name = str8_cat(ti_state->arena, m_event_queue_default_name_prefix, c2u_identifier);
+    ti_state->c2u_queue = m_event_queue_alloc(.memory_name_identifier = c2u_identifier);
 
     // first paint
     wm_window_first_paint(ti_state->os_window);

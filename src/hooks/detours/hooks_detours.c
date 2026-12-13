@@ -41,6 +41,18 @@ hk_dtr_satisfy_single_export_requirement(void)
 {}
 #endif
 
+///////////////////////////
+// Helpers
+
+internal void
+hk_dtr_inspect_error(void)
+{
+    Temp scratch = scratch_begin(0, 0);
+    DWORD error = GetLastError();
+    sh_message(1, s("Microsoft Detours Error"), str8f(scratch.arena, "%I64u", error));
+    scratch_end(scratch);
+}
+
 /////////////////////////
 // Functions to be called by the parent
 
@@ -67,6 +79,10 @@ hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, St
                                             0, 0, 1, 0, 0,
                                             working_directory.size ? working_directory.str : 0,
                                             &si, &pi, 1, &dll_name.str, 0);
+    if(!ok)
+    {
+        hk_dtr_inspect_error();
+    }
 
     HK_Process_Info result = {0};
     result.pid            = (u32)pi.dwProcessId;

@@ -23,12 +23,15 @@ typedef TL_CORE_HOOK_FUNCTION_SIG(TL_Core_Hook_Function_Type);
 typedef struct TL_State TL_State;
 struct TL_State
 {
+    // basic
     Arena *arena;
 
     // ctrl -> user event ring buffer
+    String8 c2u_memory_name;
     M_Event_Queue *c2u_queue;
 
     // user -> ctrl event ring buffer
+    String8 u2c_memory_name;
     M_Event_Queue *u2c_queue;
 };
 

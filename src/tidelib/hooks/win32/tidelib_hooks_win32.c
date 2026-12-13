@@ -52,7 +52,75 @@ tl_w32_protocol_from_socket(SOCKET s)
 }
 
 /////////////////////////
-// Hook, Pack, and Call Into Core Functions
+// System Function Hooks
+
+internal BOOL
+tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessA(lpApplicationName, lpCommandLine,
+                                              lpProcessAttributes, lpThreadAttributes,
+                                              bInheritHandles, dwCreationFlags,
+                                              lpEnvironment, lpCurrentDirectory,
+                                              lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+internal BOOL
+tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessW(lpApplicationName, lpCommandLine,
+                                              lpProcessAttributes, lpThreadAttributes,
+                                              bInheritHandles, dwCreationFlags,
+                                              lpEnvironment, lpCurrentDirectory,
+                                              lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+internal BOOL
+tl_w32_hook__CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessAsUserA(hToken, lpApplicationName, lpCommandLine,
+                                                    lpProcessAttributes, lpThreadAttributes,
+                                                    bInheritHandles, dwCreationFlags,
+                                                    lpEnvironment, lpCurrentDirectory,
+                                                    lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+internal BOOL
+tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, lpCommandLine,
+                                                    lpProcessAttributes, lpThreadAttributes,
+                                                    bInheritHandles, dwCreationFlags,
+                                                    lpEnvironment, lpCurrentDirectory,
+                                                    lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+internal BOOL
+tl_w32_hook__CreateProcessWithLogonW(LPCWSTR lpUsername, LPCWSTR lpDomain, LPCWSTR lpPassword, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessWithLogonW(lpUsername, lpDomain, lpPassword, dwLogonFlags,
+                                                       lpApplicationName, lpCommandLine, dwCreationFlags,
+                                                       lpEnvironment, lpCurrentDirectory,
+                                                       lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+internal BOOL
+tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL result = tl_w32_true__CreateProcessWithTokenW(hToken, dwLogonFlags,
+                                                       lpApplicationName, lpCommandLine, dwCreationFlags,
+                                                       lpEnvironment, lpCurrentDirectory,
+                                                       lpStartupInfo, lpProcessInformation);
+    return result;
+}
+
+
+/////////////////////////
+// Network Function Hooks
 
 internal int
 tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
@@ -62,10 +130,8 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
     // This would cause the program to crash.
     // This hack is quite verbose as it must occur within the preamble of every hooked function, as that function
     // may be the first hooked function to be called within a newly spawned thread. A longer term solution to this
-    // problem would be to hook NtCreateThreadEx (and NtCreateThread for posterity) to initialise our custom thread context
-    // within every newly spawned thread. I'm not doing that now as I would like to minimise having to muck with undocumented
-    // kernel functions. It might be worth adding a layer in win32/ that predeclares a bunch of the undocumented kernel structures
-    // to make that process easier when I do have to do it.
+    // problem would be to hook the thread creation functions (as I have doubts about the viability of hooking Nt kernel functions)
+    // to initialise our custom thread context within every newly spawned thread.
     if(tctx_selected() == 0)
     {
         TCTX *tctx = tctx_alloc();
@@ -89,7 +155,7 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
  
     // store payload information
     String8 buffer = str8((u8 *)buf, len);
-    str8_list_push(scratch.arena, &event.payloads, buffer);
+    //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: strings don't work in shared memory
 
     // call into core
     // @Cleanup: given how ubiquitous this is proving to be, we can probably factor it into a small helper function.
@@ -123,7 +189,7 @@ tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADD
 
     // store payload information
     String8 buffer = str8((u8 *)buf, len);
-    str8_list_push(scratch.arena, &event.payloads, buffer);
+    //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -162,7 +228,7 @@ tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
     for(u64 i = 0; i < dwBufferCount; i += 1)
     {
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
-        str8_list_push(scratch.arena, &event.payloads, buffer);
+        //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
 
     // call into core
@@ -198,7 +264,7 @@ tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWOR
     for(u64 i = 0; i < dwBufferCount; i += 1)
     {
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
-        str8_list_push(scratch.arena, &event.payloads, buffer);
+        //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
 
     // call into core
@@ -236,7 +302,7 @@ tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 
     // extract payload information
     String8 buffer = str8(buf, len);
-    str8_list_push(scratch.arena, &event.payloads, buffer);
+    //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -272,7 +338,7 @@ tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, i
 
     // extract payload information
     String8 buffer = str8(buf, len);
-    str8_list_push(scratch.arena, &event.payloads, buffer);
+    //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -311,7 +377,7 @@ tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
     for(u64 i = 0; i < dwBufferCount; i += 1)
     {
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
-        str8_list_push(scratch.arena, &event.payloads, buffer);
+        //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
 
     // call into core
@@ -350,7 +416,7 @@ tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDW
     for(u64 i = 0; i < dwBufferCount; i += 1)
     {
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
-        str8_list_push(scratch.arena, &event.payloads, buffer);
+        //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
 
     // call into core

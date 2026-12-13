@@ -9,6 +9,9 @@ typedef enum M_EventKind
     M_EventKind_Null,
     M_EventKind_Error,
 
+    // process creation
+    M_EventKind_SpawnedChildProcess,
+
     // listening
     M_EventKind_StartedListening,
     M_EventKind_StoppedListening,
@@ -27,19 +30,22 @@ typedef enum M_EventKind
 typedef struct M_Event M_Event;
 struct M_Event
 {
-    // metadata
+    // basic
+    M_EventKind kind;
     u64 timestamp;
 
     // bundle
     M_Socket socket;
-    M_EventKind kind;
     M_NetworkFunctionKind network_function_kind;
     NET_Protocol protocol;
     NET_Endpoint source_endpoint;
     NET_Endpoint target_endpoint;
-    String8_List payloads; // broken (no pointers in shared-memory, dummy!)
+    //String8_List payloads; // broken (no pointers in shared-memory, dummy!)
 
-    String8 string; // broken, see above
+    struct {
+        u8 str[256];
+        u8 size;
+    } string;
     OperatingSystem os;
 };
 

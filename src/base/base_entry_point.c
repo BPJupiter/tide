@@ -28,7 +28,7 @@ internal void library_unload_point(void);
 // Process Entry Point Functions
 
 internal void
-main_thread_base_entry_point(int arguments_count, char **arguments)
+main_thread_base_entry_point(Cmd_Line *cmdline)
 {
     ThreadNameF("main_thread");
     Temp scratch = scratch_begin(0, 0);
@@ -51,17 +51,8 @@ main_thread_base_entry_point(int arguments_count, char **arguments)
     spall_init_file("spall_capture", 1, &spall_profile);
 #endif
 
-    // parse command line
-    String8_List command_line_argument_strings = {0};
-    {
-        for EachIndex(idx, arguments_count) {
-            str8_list_push(scratch.arena, &command_line_argument_strings, str8_cstring(arguments[idx]));
-        }
-    }
-    Cmd_Line cmdline = cmd_line_from_string_list(scratch.arena, command_line_argument_strings);
-
     // begin captures
-    bool32 capture = cmd_line_has_flag(&cmdline, str8_lit("capture"));
+    bool32 capture = cmd_line_has_flag(cmdline, str8_lit("capture"));
     if (capture) {
         ProfBeginGlobalCapture(arguments[0]);
         ProfMsg(BUILD_TITLE);
@@ -93,7 +84,7 @@ main_thread_base_entry_point(int arguments_count, char **arguments)
     fp_init();
 #endif
 #if defined(RENDER_CORE_H) && !defined(R_INIT_MANUAL)
-    r_init(&cmdline);
+    r_init(cmdline);
 #endif
 #if defined(FONT_CACHE_H) && !defined(FNT_INIT_MANUAL)
     fnt_init();
@@ -108,7 +99,7 @@ main_thread_base_entry_point(int arguments_count, char **arguments)
         u64 num_async_threads = get_system_info()->logical_processor_count;
         u64 num_main_threads_clamped = Min(num_async_threads, num_main_threads);
         num_async_threads -= num_main_threads_clamped;
-        String8 num_async_threads_string = cmd_line_string(&cmdline, str8_lit("async_thread_count"));
+        String8 num_async_threads_string = cmd_line_string(cmdline, str8_lit("async_thread_count"));
         if (num_async_threads_string.size != 0) {
             try_u64_from_str8_c_rules(num_async_threads_string, &num_async_threads);
         }
@@ -128,7 +119,7 @@ main_thread_base_entry_point(int arguments_count, char **arguments)
 #endif
 
     // call into entry point
-    entry_point(&cmdline);
+    entry_point(cmdline);
 
     // join async threads
 #if NEED_ASYNC

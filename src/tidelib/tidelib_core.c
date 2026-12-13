@@ -22,16 +22,20 @@ tl_load_point(void)
     tl_state = push_array(arena, TL_State, 1);
     tl_state->arena = arena;
 
+    Cmd_Line *cmdline = &get_process_info()->cmdline;
+    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), cmd_line_string(cmdline, s("tide_c2u_id")));
+    String8 u2c_identifier = str8_cat(scratch.arena, s("u2c_"), cmd_line_string(cmdline, s("tide_u2c_id")));
+    
     // open shared memory initialised by parent
-    String8 identifier = str8f(scratch.arena, "%I32u", get_process_info()->pid); // @Cleanup it's probably better to read off of the command line here. The spawning injector process may want to use its own identifier at some point, rather than just the PID of the spawned process.
-    tl_state->c2u_queue = m_event_queue_open(.memory_name_identifier = identifier);
+    tl_state->c2u_memory_name = str8_cat(tl_state->arena, m_event_queue_default_name_prefix, c2u_identifier);
+    tl_state->c2u_queue = m_event_queue_open(.memory_name_identifier = c2u_identifier);
     
     // hook network functions
     hk_lib_transaction_begin();
     {
         hk_lib_register_all_threads_for_transaction();
 #define X(truefunc, hookfunc) hk_lib_install_function(&(void *)truefunc, hookfunc);
-        TL_NetworkFunctionHook_XList
+        TL_FunctionHook_XList
 #undef X
     }
     hk_lib_transaction_commit();

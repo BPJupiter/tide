@@ -2063,7 +2063,7 @@ internal LONG WINAPI win32_exception_filter(EXCEPTION_POINTERS *exception_ptrs)
 #undef OS_WINDOWS // shlwapi uses its own OS_WINDOWS include inside
 #define OS_WINDOWS 1
 
-internal char **
+internal Cmd_Line *
 w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc, WCHAR **wargv)
 {
     // Dynamically load windows functions which are not garuanteed in all SDKs
@@ -2149,6 +2149,7 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
         argv[i] = (char *)arg8.str;
     }
 
+
     // Set up thread context
     TCTX *tctx = tctx_alloc();
     tctx_select(tctx);
@@ -2178,6 +2179,15 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
             String8 name8 = str8_from_16(scratch.arena, str16(buffer, length));
             info->binary_file_path = str8_copy(arena, name8);
             info->binary_path = str8_chop_last_slash(info->binary_file_path);
+            // parse command line
+            String8_List command_line_argument_strings = {0};
+            {
+                for EachIndex(idx, argc) {
+                        str8_list_push(scratch.arena, &command_line_argument_strings, str8_cstring(argv[idx]));
+                    }
+            }
+            info->cmdline = cmd_line_from_string_list(w32_state.arena, command_line_argument_strings);
+            
             scratch_end(scratch);
         }
         info->initial_path = get_current_path(arena);
@@ -2220,7 +2230,7 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
     InitializeCriticalSection(&w32_state.entity_mutex);
     w32_state.entity_arena = arena_alloc();
 
-    return argv;
+    return &w32_state.process_info.cmdline;
 }
 
 internal void
@@ -2257,17 +2267,29 @@ w32_entry_point_caller(int argc, WCHAR **wargv)
         closesocket(Sock);
     }
 
-    char **argv = w32_setup_common_to_processes_and_libraries(large_pages_allowed, argc, wargv);
+    Cmd_Line *cmdline = w32_setup_common_to_processes_and_libraries(large_pages_allowed, argc, wargv);
 
     // call into "real" entry point
-    main_thread_base_entry_point(argc, argv);
+    main_thread_base_entry_point(cmdline);
 }
 
 internal void
 w32_library_load_point_caller(void)
 {
-    WCHAR *dummy_argv = L"dummy_argument";
-    w32_setup_common_to_processes_and_libraries(0, 1, &dummy_argv);
+    // we have to do some mucking about here to get the
+    // executable name as the first argumentof wargv.
+    WCHAR command_line[MAX_PATH] = {0};
+    GetModuleFileNameW(0, command_line, ArrayCount(command_line));
+    int argc = 0;
+    WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &argc);
+
+    wcscat_s(command_line, _countof(command_line), L" ");
+    wcscat_s(command_line, _countof(command_line), args[0]);
+    wcscat_s(command_line, _countof(command_line), L" ");
+    wcscat_s(command_line, _countof(command_line), args[1]);
+
+    WCHAR **wargv = CommandLineToArgvW(command_line, &argc);
+    w32_setup_common_to_processes_and_libraries(0, argc, wargv);
 
     library_base_entry_point_on_load();
 }

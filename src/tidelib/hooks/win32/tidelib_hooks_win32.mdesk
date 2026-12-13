@@ -7,6 +7,7 @@
 @gen
 {
     @expand(W32_NetworkFunctionTable a) `global W32_$(a.name)_Type *tl_w32_true__$(a.name) = $(a.name);`
+    @expand(W32_SystemFunctionTable a)  `global W32_$(a.name)_Type *tl_w32_true__$(a.name) = $(a.name);`
 }
 
 ///////////////////////
@@ -15,14 +16,16 @@
 @gen
 {
     @expand(W32_NetworkFunctionTable a) `internal $(a.ret) tl_w32_hook__$(a.name)($(a.params));`;
+    @expand(W32_SystemFunctionTable a)  `internal $(a.ret) tl_w32_hook__$(a.name)($(a.params));`;
 }
 
 ///////////////////////
 // True -> Hook Function Mapping
 
-@xlist TL_NetworkFunctionHook_XList:
+@xlist TL_FunctionHook_XList:
 {
     @expand(W32_NetworkFunctionTable a) `tl_w32_true__$(a.name), tl_w32_hook__$(a.name)`
+    @expand(W32_SystemFunctionTable a) `tl_w32_true__$(a.name), tl_w32_hook__$(a.name)`
 }
 
 @gen
