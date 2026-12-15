@@ -27,11 +27,11 @@ struct TL_State
     Arena *arena;
 
     // ctrl -> user event ring buffer
-    String8 c2u_memory_name;
+    String8 c2u_memory_id;
     M_Event_Queue *c2u_queue;
 
     // user -> ctrl event ring buffer
-    String8 u2c_memory_name;
+    String8 u2c_memory_id;
     M_Event_Queue *u2c_queue;
 };
 

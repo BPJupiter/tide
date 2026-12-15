@@ -27,12 +27,13 @@ internal void process_list_push(Arena *arena, Process_List *list, Process p)
 ///////////////////////////////
 // Process Launcher Helpers
 
-internal Process launch_cmd_line(String8 string)
+internal Rich_Process
+launch_cmd_line(String8 string)
 {
     Temp scratch = scratch_begin(0, 0);
     u8 split_chars[] = {' '};
     String8_List parts = str8_split(scratch.arena, string, split_chars, ArrayCount(split_chars), 0);
-    Process process = {0};
+    Rich_Process process = {0};
     if (parts.node_count != 0) {
         // unpack exe part
         String8 exe = parts.first->string;
@@ -73,7 +74,7 @@ internal Process launch_cmd_line(String8 string)
         Process_Launch_Params params = {0};
         params.cmd_line = cmdline;
         params.path = exe_folder;
-        params.inherit_env = 1;
+        params.flags |= ProcessLaunchFlag_InheritEnv;
         params.stdout_file = stdout_handle;
         process = process_launch(&params);
 
@@ -89,13 +90,13 @@ internal Process launch_cmd_line(String8 string)
     return process;
 }
 
-internal Process launch_cmd_linef(char *fmt, ...)
+internal Rich_Process launch_cmd_linef(char *fmt, ...)
 {
     Temp scratch = scratch_begin(0, 0);
     va_list args;
     va_start(args, fmt);
     String8 string = str8fv(scratch.arena, fmt, args);
-    Process result = launch_cmd_line(string);
+    Rich_Process result = launch_cmd_line(string);
     va_end(args);
     scratch_end(scratch);
     return result;

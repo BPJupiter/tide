@@ -1515,21 +1515,72 @@ internal u32 get_process_start_time_unix(void)
 ///////////////////////////////////
 // @per_os_impl Child Processes
 
-internal Process process_launch(Process_Launch_Params *params)
+internal String8
+win32_make_command_line_string(Arena *arena, String8_List cmd_line)
 {
-    Process result = {0};
-    Temp scratch = scratch_begin(0, 0);
-    
-    //- rjf: form full command string
-    String8 cmd = {0};
+    Temp scratch = scratch_begin(&arena, 1);
+
+    String8_List escaped_args = {0};
+    for EachNode(n, String8_Node, cmd_line.first)
     {
-        String_Join join_params = {0};
-        join_params.pre = str8_lit("\"");
-        join_params.sep = str8_lit("\" \"");
-        join_params.post = str8_lit("\"");
-        cmd = str8_list_join(scratch.arena, &params->cmd_line, &join_params);
+        String8  arg    = n->string;
+        u8      *buffer = push_array(scratch.arena, u8, arg.size*2+2);
+        u64      size   = 0;
+
+        buffer[size++] = '"';
+
+        for(u64 i = 0; i < arg.size; )
+        {
+            if(arg.str[i] == '\\')
+            {
+                u64 start = i;
+                while (i < arg.size && arg.str[i] == '\\')
+                {
+                    i += 1;
+                }
+                u64 backslash_count = i - start;
+
+                u64 fill_count = backslash_count;
+                if (i == arg.size || arg.str[i] == '"')
+                {
+                    fill_count *= 2;
+                }
+                
+                for EachIndex(k, fill_count)
+                {
+                    buffer[size++] = '\\';
+                }
+            }
+            else
+            {
+                if (arg.str[i] == '"')
+                {
+                    buffer[size++] = '\\';
+                }
+                buffer[size++] = arg.str[i++];
+            }
+        }
+        
+        buffer[size++] = '"';
+        
+        str8_list_push(scratch.arena, &escaped_args, str8(buffer, size));
     }
     
+    String8 cmd = str8_list_join(arena, &escaped_args, &(String_Join){.sep = str8_lit(" ")});
+
+    scratch_end(scratch);
+    return cmd;
+}
+
+internal Rich_Process
+process_launch(Process_Launch_Params *params)
+{
+    Rich_Process result = {0};
+    Temp scratch = scratch_begin(0, 0);
+  
+    //- rjf: form full command string
+    String8 cmd = win32_make_command_line_string(scratch.arena, params->cmd_line);
+  
     //- rjf: form environment
     bool32 use_null_env_arg = 0;
     String8 env = {0};
@@ -1538,7 +1589,7 @@ internal Process process_launch(Process_Launch_Params *params)
         join_params2.sep = str8_lit("\0");
         join_params2.post = str8_lit("\0");
         String8_List all_opts = params->env;
-        if(params->inherit_env != 0)
+        if(params->flags & ProcessLaunchFlag_InheritEnv)
         {
             if(all_opts.node_count != 0)
             {
@@ -1562,7 +1613,7 @@ internal Process process_launch(Process_Launch_Params *params)
             env = str8_list_join(scratch.arena, &all_opts, &join_params2);
         }
     }
-    
+  
     //- rjf: utf-8 -> utf-16
     String16 cmd16 = str16_from_8(scratch.arena, cmd);
     String16 dir16 = str16_from_8(scratch.arena, params->path);
@@ -1571,14 +1622,22 @@ internal Process process_launch(Process_Launch_Params *params)
     {
         env16 = str16_from_8(scratch.arena, env);
     }
-    
+  
     //- rjf: determine creation flags
     DWORD creation_flags = CREATE_UNICODE_ENVIRONMENT;
-    if(params->consoleless)
+    if(params->flags & ProcessLaunchFlag_Consoleless)
     {
         creation_flags |= CREATE_NO_WINDOW;
     }
-    
+    if(params->flags & ProcessLaunchFlag_NewConsole)
+    {
+        creation_flags |= CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP;
+    }
+    if(params->flags & ProcessLaunchFlag_CreateSuspended || params->process_group.u64[0] != 0)
+    {
+        creation_flags |= CREATE_SUSPENDED;
+    }
+  
     //- rjf: launch
     BOOL inherit_handles = 0;
     STARTUPINFOW startup_info = {sizeof(startup_info)};
@@ -1608,10 +1667,16 @@ internal Process process_launch(Process_Launch_Params *params)
     {
         bool32 group_is_ok = params->process_group.u64[0] == 0 ||
             AssignProcessToJobObject((HANDLE)params->process_group.u64[0], process_info.hProcess);
-        bool32 resume_is_ok = params->process_group.u64[0] == 0 || ResumeThread(process_info.hThread) != (DWORD)-1;
-        if(group_is_ok && resume_is_ok)
+        bool32 autoresume_is_ok = 0;
+        if     (params->flags & ProcessLaunchFlag_CreateSuspended)                                    { autoresume_is_ok = 1; }
+        else if(params->process_group.u64[0] == 0 || ResumeThread(process_info.hThread) != (DWORD)-1) { autoresume_is_ok = 1; }
+        
+        if(group_is_ok && autoresume_is_ok)
         {
-            result.u64[0] = (u64)process_info.hProcess;
+            result.process.u64[0]     = (u64)process_info.hProcess;
+            result.main_thread.u64[0] = (u64)process_info.hThread;
+            result.pid                = (u32)process_info.dwProcessId;
+            result.main_tid           = (u32)process_info.dwThreadId;
         }
         else
         {
@@ -1619,9 +1684,12 @@ internal Process process_launch(Process_Launch_Params *params)
             WaitForSingleObject(process_info.hProcess, INFINITE);
             CloseHandle(process_info.hProcess);
         }
-        CloseHandle(process_info.hThread);
+        if(!(params->flags & ProcessLaunchFlag_CreateSuspended))
+        {
+            CloseHandle(process_info.hThread);
+        }
     }
-    
+  
     scratch_end(scratch);
     return result;
 }
@@ -2278,18 +2346,22 @@ w32_library_load_point_caller(void)
 {
     // we have to do some mucking about here to get the
     // executable name as the first argumentof wargv.
-    WCHAR command_line[MAX_PATH] = {0};
+    WCHAR command_line[1024] = {0};
     GetModuleFileNameW(0, command_line, ArrayCount(command_line));
+    u64 size = wcslen(command_line);
     int argc = 0;
     WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &argc);
 
-    wcscat_s(command_line, _countof(command_line), L" ");
-    wcscat_s(command_line, _countof(command_line), args[0]);
-    wcscat_s(command_line, _countof(command_line), L" ");
-    wcscat_s(command_line, _countof(command_line), args[1]);
+    for(int i = 1; i < argc; i += 1) // @hack: we currently assume that the first value of 'args' is the executable name.
+    {
+        wcscat_s(command_line, _countof(command_line), L" ");
+        size += 1;
+        wcscat_s(command_line, _countof(command_line), args[i]);
+        size += wcslen(args[i]);
+    }
 
     WCHAR **wargv = CommandLineToArgvW(command_line, &argc);
-    w32_setup_common_to_processes_and_libraries(0, argc, wargv);
+    w32_setup_common_to_processes_and_libraries(0, argc, wargv); // @Cleanup: this is currently really ugly and we should separate logic back out into independent functions for processes and libraries. They fundamentally need to do different things.
 
     library_base_entry_point_on_load();
 }

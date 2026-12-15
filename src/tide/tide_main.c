@@ -6,7 +6,13 @@
 //
 //- measurement_engine:
 // [ ] per-function toggles
-// [ ] measure subprocesses by hooking NtCreateUserProcess
+// [ ] measure subprocesses
+
+/////////////////////////////////////
+//~fbt: Recently Completed
+//
+// [x] hook thread entry points
+//
 
 ////////////////////
 // Build Options
@@ -48,11 +54,6 @@
 
 #define SCREEN_WIDTH 1600
 #define SCREEN_HEIGHT 900
-
-//#define BACKGROUND_COLOR     v4f32(0.02f, 0.04f, 0.12f, 1.f)
-//#define BOX_BACKGROUND_COLOR v4f32(0.1f, 0.1f, 0.1f, 1.f)
-//#define DROP_SHADOW_COLOR    v4f32(0.1f, 0.01f, 0.01f, 1.f)
-//#define TEXT_COLOR           v4f32(0.9f, 0.9f, 0.9f, 1.f)
 
 //////////////////////////
 // Per-Frame Entry Point

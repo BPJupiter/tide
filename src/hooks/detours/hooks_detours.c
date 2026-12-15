@@ -49,16 +49,81 @@ hk_dtr_inspect_error(void)
 {
     Temp scratch = scratch_begin(0, 0);
     DWORD error = GetLastError();
-    sh_message(1, s("Microsoft Detours Error"), str8f(scratch.arena, "%I64u", error));
+
+    LPSTR messageBuffer = NULL;
+
+    // Ask Win32 to give us the string version of that message ID.
+    // The parameters we pass in tell Win32 to create the buffer that holds 
+    // the message for us (because we don't yet know how long the message string will be).
+    size_t size = FormatMessageA(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | 
+        FORMAT_MESSAGE_FROM_SYSTEM |
+        FORMAT_MESSAGE_IGNORE_INSERTS,
+        NULL,
+        error,
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        (LPSTR)&messageBuffer,
+        0, 
+        NULL
+    );
+
+    if (size > 0 && messageBuffer != NULL) {
+        sh_message(1, s("Microsoft Detours Error"), str8f(scratch.arena, "%I64u: %S", error, str8(messageBuffer, size)));
+        
+        // Free the buffer allocated by FormatMessage
+        LocalFree(messageBuffer);
+    } else {
+        sh_message(1, s("Microsoft Detours Error"), str8f(scratch.arena, "%I64u: (Unknown error message)\n", error));
+    }
+    
     scratch_end(scratch);
 }
 
 /////////////////////////
 // Functions to be called by the parent
 
-hk_hook HK_Process_Info
-hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, String8 working_directory, String8 dll_name)
+hk_hook Rich_Process
+hk_parent_create_process_with_dll(Process_Launch_Params *params, String8 dll_name, void *create_process_func)
 {
+    Rich_Process result = {0};
+    Temp scratch = scratch_begin(0, 0);
+
+    String8 cmd = str8_list_join(scratch.arena, &params->cmd_line, &(String_Join){.sep = s(" ")});
+    //String8 cmd = win32_make_command_line_string(scratch.arena, params->cmd_line);
+
+    // form environment
+    bool32 use_null_env_arg = 0;
+    String8 env = {0};
+    {
+        String_Join join_params2 = {0};
+        join_params2.sep = s("\0");
+        join_params2.post = s("\0");
+        String8_List all_opts = params->env;
+        if(params->flags & ProcessLaunchFlag_InheritEnv)
+        {
+            if(all_opts.node_count != 0)
+            {
+                MemoryZeroStruct(&all_opts);
+                for(String8_Node *n = params->env.first; n != 0; n = n->next)
+                {
+                    str8_list_push(scratch.arena, &all_opts, n->string);
+                }
+                for(String8_Node *n = w32_state.process_info.environment.first; n != 0; n = n->next)
+                {
+                    str8_list_push(scratch.arena, &all_opts, n->string);
+                }
+            }
+            else
+            {
+                use_null_env_arg = 1;
+            }
+        }
+        if(use_null_env_arg == 0)
+        {
+            env = str8_list_join(scratch.arena, &all_opts, &join_params2);
+        }
+    }
+    
     // Validate DLL
     HMODULE dll = LoadLibraryExA(dll_name.str, 0, DONT_RESOLVE_DLL_REFERENCES);
     HK_DTR_Export_Context ec = {0};
@@ -69,47 +134,114 @@ hk_parent_create_process_with_dll(String8 application_name, String8 cmd_line, St
     {
         sh_message(0, s("HOOK"), s("DLL does not export ordinal #1"));
     }
-    
-    // Create process with dll
-    STARTUPINFOA si = {0};
-    PROCESS_INFORMATION pi = {0};
-    
-    bool32 ok = DetourCreateProcessWithDlls(application_name.str,
-                                            cmd_line.size ? cmd_line.str : 0,
-                                            0, 0, 1, 0, 0,
-                                            working_directory.size ? working_directory.str : 0,
-                                            &si, &pi, 1, &dll_name.str, 0);
-    if(!ok)
+
+    // grab true (non-hooked) process creation function
+    //PDETOUR_CREATE_PROCESS_ROUTINEA create_process = (PDETOUR_CREATE_PROCESS_ROUTINEA)create_process_func;
+
+    // utf-8 -> utf-16
+    String16 exe16 = str16_from_8(scratch.arena, params->cmd_line.first->string);
+    String16 cmd16 = str16_from_8(scratch.arena, cmd);
+    String16 dir16 = str16_from_8(scratch.arena, params->path);
+    String16 env16 = {0};
+    if(use_null_env_arg == 0)
+    {
+        env16 = str16_from_8(scratch.arena, env);
+    }
+
+    // determine creation flags
+    DWORD creation_flags = CREATE_UNICODE_ENVIRONMENT;
+    if(params->flags & ProcessLaunchFlag_Consoleless)
+    {
+        creation_flags |= CREATE_NO_WINDOW;
+    }
+    if(params->flags & ProcessLaunchFlag_NewConsole)
+    {
+        creation_flags |= CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP;
+    }
+    if(params->flags & ProcessLaunchFlag_CreateSuspended || params->process_group.u64[0] != 0)
+    {
+        creation_flags |= CREATE_SUSPENDED;
+    }
+
+    // launch
+    BOOL inherit_handles = 0;
+    STARTUPINFOW startup_info = {sizeof(startup_info)};
+    if(!file_match(params->stdout_file, file_zero()))
+    {
+        HANDLE stdout_handle = (HANDLE)params->stdout_file.u64[0];
+        startup_info.hStdOutput = stdout_handle;
+        startup_info.dwFlags |= STARTF_USESTDHANDLES;
+        inherit_handles = 1;
+    }
+    if(!file_match(params->stderr_file, file_zero()))
+    {
+        HANDLE stderr_handle = (HANDLE)params->stderr_file.u64[0];
+        startup_info.hStdError = stderr_handle;
+        startup_info.dwFlags |= STARTF_USESTDHANDLES;
+        inherit_handles = 1;
+    }
+    if(!file_match(params->stdin_file, file_zero()))
+    {
+        HANDLE stdin_handle = (HANDLE)params->stdin_file.u64[0];
+        startup_info.hStdInput = stdin_handle;
+        startup_info.dwFlags |= STARTF_USESTDHANDLES;
+        inherit_handles = 1;
+    }
+    PROCESS_INFORMATION process_info = {0};
+
+    if(DetourCreateProcessWithDllsW(0, (WCHAR *)cmd16.str, 0, 0, inherit_handles, creation_flags, use_null_env_arg ? 0 : (WCHAR *)env16.str, (WCHAR *)dir16.str, &startup_info, &process_info, 1, &dll_name.str, create_process_func)) // @NOTE: dll_name is String8 here even though we are using the 'W' variant of this function.
+    {
+        bool32 group_is_ok = params->process_group.u64[0] == 0 || AssignProcessToJobObject((HANDLE)params->process_group.u64[0], process_info.hProcess);
+        bool32 autoresume_is_ok = 0;
+        if     (params->flags & ProcessLaunchFlag_CreateSuspended)                                    { autoresume_is_ok = 1; }
+        else if(params->process_group.u64[0] == 0 || ResumeThread(process_info.hThread) != (DWORD)-1) { autoresume_is_ok = 1; }
+        
+        if(group_is_ok && autoresume_is_ok)
+        {
+            result.process.u64[0]     = (u64)process_info.hProcess;
+            result.main_thread.u64[0] = (u64)process_info.hThread;
+            result.pid                = (u32)process_info.dwProcessId;
+            result.main_tid           = (u32)process_info.dwThreadId;
+        }
+        else
+        {
+            TerminateProcess(process_info.hProcess, 999);
+            WaitForSingleObject(process_info.hProcess, INFINITE);
+            CloseHandle(process_info.hProcess);
+        }
+    }
+    else
     {
         hk_dtr_inspect_error();
     }
 
-    HK_Process_Info result = {0};
-    result.pid            = (u32)pi.dwProcessId;
-    result.tid            = (u32)pi.dwThreadId;
-    result.process.u64[0] = (u64)pi.hProcess;
-    result.thread.u64[0]  = (u64)pi.hThread;
+    scratch_end(scratch);
     return result;
 }
 
-hk_hook HK_Process_Info
-hk_parent_create_process_with_dlls(String8 application_name, String8 cmd_line, String8 working_directory, String8_List dll_names)
+hk_hook Rich_Process
+hk_parent_create_process_with_dlls(Process_Launch_Params *params, String8_List dll_names, void *create_process_func)
 {
-    HK_Process_Info result = {0};
+    Rich_Process result = {0};
     return result;
 }
 
 hk_hook bool32
-hk_parent_start_process_with_hooks(HK_Process_Info process)
+hk_parent_start_process_with_hooks(Rich_Process process)
 {
-    ResumeThread((HANDLE)process.thread.u64[0]);
-    return 1;
+    DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    if(prev_suspend_count == (DWORD)-1)
+    {
+        hk_dtr_inspect_error();
+    }
+    bool32 result = (prev_suspend_count == 1);
+    return result;
 }
 
 
 
 /////////////////////////
-// Functions to be called bt the library
+// Functions to be called by the library
 
 hk_hook void
 hk_lib_init(void)

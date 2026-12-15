@@ -54,6 +54,8 @@ tl_w32_protocol_from_socket(SOCKET s)
 /////////////////////////
 // System Function Hooks
 
+// Process Creation
+
 internal BOOL
 tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
@@ -62,18 +64,46 @@ tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSEC
                                               bInheritHandles, dwCreationFlags,
                                               lpEnvironment, lpCurrentDirectory,
                                               lpStartupInfo, lpProcessInformation);
+    
     return result;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
+#if 1
+    Temp scratch = scratch_begin(0, 0);
+
+    String8 child_exe = str8_from_16(scratch.arena, str16_cstring((u16 *)lpApplicationName));
+    String8 dll_path = s("P:/tide/build/tidelib.dll"); // @hack
+
+    Process_Launch_Params params = {0};
+    {
+        params.cmd_line = str8_split(scratch.arena, str8_from_16(scratch.arena, str16_cstring((u16 *)lpCommandLine)), (u8 *)" ", 1, 0);
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
+        
+        params.flags |= ProcessLaunchFlag_InheritEnv;
+        // bInheritHandles
+    }
+    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, tl_w32_true__CreateProcessW);
+    //bool32 result = hk_parent_start_process_with_hooks(process);
+
+    lpProcessInformation->dwProcessId = process.pid;
+    lpProcessInformation->dwThreadId  = process.main_tid;
+    lpProcessInformation->hProcess    = (HANDLE)process.process.u64[0];
+    lpProcessInformation->hThread     = (HANDLE)process.main_thread.u64[0];
+
+    scratch_end(scratch);
+    return (BOOL)1;
+#else
     BOOL result = tl_w32_true__CreateProcessW(lpApplicationName, lpCommandLine,
                                               lpProcessAttributes, lpThreadAttributes,
                                               bInheritHandles, dwCreationFlags,
                                               lpEnvironment, lpCurrentDirectory,
                                               lpStartupInfo, lpProcessInformation);
     return result;
+#endif
 }
 
 internal BOOL
@@ -118,6 +148,52 @@ tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR 
     return result;
 }
 
+// Thread Creation
+
+typedef struct TL_W32_Thread_Bundle TL_W32_Thread_Bundle;
+struct TL_W32_Thread_Bundle
+{
+    LPTHREAD_START_ROUTINE original_start;
+    LPVOID original_param;
+};
+
+internal DWORD WINAPI
+tl_w32_proxy__start_routine(LPVOID lpParam)
+{
+    TL_W32_Thread_Bundle *bundle = (TL_W32_Thread_Bundle *)lpParam;
+
+    LPTHREAD_START_ROUTINE target_func  = bundle->original_start;
+    LPVOID                 target_param = bundle->original_param;
+    HeapFree(GetProcessHeap(), 0, bundle); // ..destroyed here
+
+    if(tctx_selected() == 0)
+    {
+        TCTX *tctx = tctx_alloc();
+        tctx_select(tctx);
+    }
+
+    return target_func(target_param);
+}
+
+internal HANDLE
+tl_w32_hook__CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameters, DWORD dwCreationFlags, LPDWORD lpThreadId)
+{
+    TL_W32_Thread_Bundle *bundle = (TL_W32_Thread_Bundle *)HeapAlloc(GetProcessHeap(), 0, sizeof(TL_W32_Thread_Bundle)); // heap allocated here..
+    if(!bundle)
+    {
+        // fallback
+        return tl_w32_true__CreateThread(lpThreadAttributes, dwStackSize,
+                                         lpStartAddress, lpParameters, // <-- original
+                                         dwCreationFlags, lpThreadId);
+    }
+
+    bundle->original_start = lpStartAddress;
+    bundle->original_param = lpParameters;
+
+    return tl_w32_true__CreateThread(lpThreadAttributes, dwStackSize,
+                                     tl_w32_proxy__start_routine, bundle, // <-- modified
+                                     dwCreationFlags, lpThreadId);
+}
 
 /////////////////////////
 // Network Function Hooks
@@ -125,18 +201,6 @@ tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR 
 internal int
 tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
 {
-    // HACK(fbt): this was to fix a bug where when an injected process spawned a new thread, hooks in that threads
-    // would attempt to access thread_static context that was now uninitialised as the context is allocated on the heap.
-    // This would cause the program to crash.
-    // This hack is quite verbose as it must occur within the preamble of every hooked function, as that function
-    // may be the first hooked function to be called within a newly spawned thread. A longer term solution to this
-    // problem would be to hook the thread creation functions (as I have doubts about the viability of hooking Nt kernel functions)
-    // to initialise our custom thread context within every newly spawned thread.
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
@@ -170,11 +234,6 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
 internal int
 tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
@@ -203,11 +262,6 @@ tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADD
 internal int
 tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
@@ -243,11 +297,6 @@ tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
 internal int
 tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab event identifiers
@@ -279,11 +328,6 @@ tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWOR
 internal int
 tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
@@ -316,11 +360,6 @@ tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
 internal int
 tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
@@ -352,11 +391,6 @@ tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, i
 internal int
 tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab event identifiers
@@ -392,11 +426,6 @@ tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
 internal int
 tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
-    if(tctx_selected() == 0)
-    {
-        TCTX *tctx = tctx_alloc();
-        tctx_select(tctx);
-    }
     Temp scratch = scratch_begin(0, 0);
 
     // grab event indentifiers

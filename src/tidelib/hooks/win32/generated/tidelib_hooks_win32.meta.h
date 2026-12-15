@@ -24,6 +24,7 @@ X(tl_w32_true__CreateProcessAsUserA, tl_w32_hook__CreateProcessAsUserA)\
 X(tl_w32_true__CreateProcessAsUserW, tl_w32_hook__CreateProcessAsUserW)\
 X(tl_w32_true__CreateProcessWithLogonW, tl_w32_hook__CreateProcessWithLogonW)\
 X(tl_w32_true__CreateProcessWithTokenW, tl_w32_hook__CreateProcessWithTokenW)\
+X(tl_w32_true__CreateThread, tl_w32_hook__CreateThread)\
 
 global W32_send_Type *tl_w32_true__send = send;
 global W32_sendto_Type *tl_w32_true__sendto = sendto;
@@ -39,6 +40,7 @@ global W32_CreateProcessAsUserA_Type *tl_w32_true__CreateProcessAsUserA = Create
 global W32_CreateProcessAsUserW_Type *tl_w32_true__CreateProcessAsUserW = CreateProcessAsUserW;
 global W32_CreateProcessWithLogonW_Type *tl_w32_true__CreateProcessWithLogonW = CreateProcessWithLogonW;
 global W32_CreateProcessWithTokenW_Type *tl_w32_true__CreateProcessWithTokenW = CreateProcessWithTokenW;
+global W32_CreateThread_Type *tl_w32_true__CreateThread = CreateThread;
 internal int tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags);
 internal int tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen);
 internal int tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
@@ -53,5 +55,6 @@ internal BOOL tl_w32_hook__CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicat
 internal BOOL tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
 internal BOOL tl_w32_hook__CreateProcessWithLogonW(LPCWSTR lpUsername, LPCWSTR lpDomain, LPCWSTR lpPassword, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
 internal BOOL tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
+internal HANDLE tl_w32_hook__CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameters, DWORD dwCreationFlags, LPDWORD lpThreadId);
 internal M_NetworkFunctionKind tl_w32_network_function_kind_from_hook(String8 hook_name);
 #endif // TIDELIB_HOOKS_WIN32_META_H

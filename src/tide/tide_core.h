@@ -38,8 +38,8 @@ struct TI_State
     Arena *c2u_arena;
     M_Event_List u2c_events;
     M_Event_List c2u_events;
-    String8 u2c_memory_name;
-    String8 c2u_memory_name;
+    String8 u2c_memory_id;
+    String8 c2u_memory_id;
     M_Event_Queue *u2c_queue;
     M_Event_Queue *c2u_queue;
 

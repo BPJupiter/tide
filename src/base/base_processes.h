@@ -4,6 +4,15 @@
 #ifndef BASE_PROCESSES_H
 #define BASE_PROCESSES_H
 
+typedef u32 ProcessLaunchFlags;
+enum
+{
+    ProcessLaunchFlag_InheritEnv      = (1 << 0),
+    ProcessLaunchFlag_Consoleless     = (1 << 1),
+    ProcessLaunchFlag_NewConsole      = (1 << 2),
+    ProcessLaunchFlag_CreateSuspended = (1 << 3),
+};
+
 typedef struct Process_Info Process_Info;
 struct Process_Info {
     u32 pid;
@@ -48,14 +57,20 @@ struct Process_Launch_Params {
     String8_List cmd_line;
     String8 path;
     String8_List env;
-    bool32 inherit_env;
-    bool32 debug_subprocess;
-    bool32 consoleless;
-    bool32 new_console;
+    ProcessLaunchFlags flags;
     Process_Group process_group;
     File stdout_file;
     File stderr_file;
     File stdin_file;
+};
+
+typedef struct Rich_Process Rich_Process;
+struct Rich_Process
+{
+    u32 pid;
+    u32 main_tid;
+    Process process;
+    Thread main_thread;
 };
 
 ////////////////////////////
@@ -68,8 +83,8 @@ internal void process_list_push(Arena *arena, Process_List *list, Process p);
 ///////////////////////////////
 // Process Launcher Helpers
 
-internal Process launch_cmd_line(String8 string);
-internal Process launch_cmd_linef(char *fmt, ...);
+internal Rich_Process launch_cmd_line(String8 string);
+internal Rich_Process launch_cmd_linef(char *fmt, ...);
 
 ////////////////////////////
 // @per_os_impl Aborting
@@ -92,7 +107,7 @@ internal u32 get_process_start_time_unix(void);
 ///////////////////////////////////
 // @per_os_impl Child Processes
 
-internal Process process_launch(Process_Launch_Params *params);
+internal Rich_Process process_launch(Process_Launch_Params *params);
 internal u64 pid_from_process(Process process);
 internal bool32 process_poll(Process process, u64 *exit_code_out);
 internal bool32 process_is_active(Process process);

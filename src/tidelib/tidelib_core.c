@@ -23,12 +23,15 @@ tl_load_point(void)
     tl_state->arena = arena;
 
     Cmd_Line *cmdline = &get_process_info()->cmdline;
-    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), cmd_line_string(cmdline, s("tide_c2u_id")));
-    String8 u2c_identifier = str8_cat(scratch.arena, s("u2c_"), cmd_line_string(cmdline, s("tide_u2c_id")));
+    tl_state->c2u_memory_id = cmd_line_string(cmdline, s("tide_c2u_id"));
+    tl_state->u2c_memory_id = cmd_line_string(cmdline, s("tide_u2c_id"));
+    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), tl_state->c2u_memory_id);
+    String8 u2c_identifier = str8_cat(scratch.arena, s("u2c_"), tl_state->u2c_memory_id);
     
     // open shared memory initialised by parent
-    tl_state->c2u_memory_name = str8_cat(tl_state->arena, m_event_queue_default_name_prefix, c2u_identifier);
     tl_state->c2u_queue = m_event_queue_open(.memory_name_identifier = c2u_identifier);
+    //tl_state->u2c_queue = m_event_queue_open(.memory_name_identifier = u2c_identifier);
+
     
     // hook network functions
     hk_lib_transaction_begin();

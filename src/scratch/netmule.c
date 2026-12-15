@@ -111,6 +111,11 @@ bsd_udp(void)
     Temp scratch = scratch_begin(0, 0);
     
     SOCKET sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if(sock == INVALID_SOCKET)
+    {
+        printf("socket failed: %d\n", WSAGetLastError());
+        goto end;
+    }
 
     DWORD timeout = 5000;
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
@@ -310,10 +315,10 @@ wsa_udp(void)
 internal void
 dns_request_tick(void *params)
 {
-    for(;;)
+    for(u64 it = 0; it < 10; it += 1)
     {
         bsd_udp();
-        sleep_ms(5000);
+        sleep_ms(1000);
     }
 }
 
@@ -321,6 +326,42 @@ internal void
 entry_point(Cmd_Line *cmdline)
 {
     Temp scratch = scratch_begin(0, 0);
+
+#if 0
+    printf("PROC_THREAD_ATTRIBUTE_GROUP_AFFINITY:        %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_HANDLE_LIST:           %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_IDEAL_PROCESSOR:       %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_MACHINE_TYPE:          %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY:     %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_PARENT_PROCESS:        %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_PREFERRED_NODE:        %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_UMS_THREAD:            %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_SEUCRITY_CAPABILITIES: %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_PROTECTION_LEVEL:      %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY:  %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY:    %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_JOB_LIST:              %I32x\n"
+           "PROC_THREAD_ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES: %I32x\n",
+           PROC_THREAD_ATTRIBUTE_GROUP_AFFINITY,
+           PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+           PROC_THREAD_ATTRIBUTE_IDEAL_PROCESSOR,
+           PROC_THREAD_ATTRIBUTE_MACHINE_TYPE,
+           PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+           PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+           PROC_THREAD_ATTRIBUTE_PREFERRED_NODE,
+           PROC_THREAD_ATTRIBUTE_UMS_THREAD,
+           PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+           PROC_THREAD_ATTRIBUTE_PROTECTION_LEVEL,
+           PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+           PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY,
+           PROC_THREAD_ATTRIBUTE_JOB_LIST,
+           PROC_THREAD_ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES);
+#endif
+
+    if(!cmd_line_has_flag(cmdline, s("no_child")))
+    {
+        launch_cmd_line(str8f(scratch.arena, "%S --no_child", get_process_info()->binary_file_path));
+    }
     
     // bsd API functions
     printf("--- BSD API ---------\n");
@@ -368,12 +409,11 @@ entry_point(Cmd_Line *cmdline)
             lane_ctxs[idx].broadcast_memory = &lane_broadcast_val;
             async_threads[idx] = thread_launch(dns_request_tick, &lane_ctxs[idx]);
         }
-    }
 
-    // busy wait
-    for(;;)
-    {
-        NoOp;
+        for EachIndex(idx, num_async_threads)
+        {
+            thread_join(async_threads[idx], max_u64);
+        }
     }
 
     scratch_end(scratch);

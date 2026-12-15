@@ -37,20 +37,28 @@ ti_init(Cmd_Line *cmdline)
 
     // set paths
     ti_state->exe = cmdline->inputs.first->string;//full_path_from_path(ti_state->arena, cmdline->inputs.first->string);
-    String8 dll_path = s("P:/tide/build/tidelib.dll");
+    ti_state->c2u_memory_id = str8f(ti_state->arena, "%I64x", u64_hash_from_str8(ti_state->exe));
+    ti_state->u2c_memory_id = str8f(ti_state->arena, "%I64x", u64_hash_from_str8(ti_state->exe));
+
+    String8 dll_path = s("P:/tide/build/tidelib.dll"); // @hack
     
     // create suspended child process
-    String8_List child_cmds = {0};
-    String8 identifier_hash = str8f(scratch.arena, "%I64u", u64_hash_from_str8(ti_state->exe));
-    String8_Node *c2u_id_opt = str8_list_push(scratch.arena, &child_cmds, str8_cat(scratch.arena, s("--tide_c2u_id="), identifier_hash));
-    String8_Node *u2c_id_opt = str8_list_push(scratch.arena, &child_cmds, str8_cat(scratch.arena, s("--tide_u2c_id="), identifier_hash));
-    String8 child_cmdline = str8_list_join(scratch.arena, &child_cmds, &(String_Join){.sep = s(" ")});
-    HK_Process_Info process = hk_parent_create_process_with_dll(ti_state->exe, child_cmdline, str8_zero(), dll_path);
+    Process_Launch_Params params = {0};
+    {
+        str8_list_push(scratch.arena, &params.cmd_line, ti_state->exe);
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), ti_state->c2u_memory_id));
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), ti_state->u2c_memory_id));
+        params.flags |= ProcessLaunchFlag_CreateSuspended;
+        params.flags |= ProcessLaunchFlag_InheritEnv;
+    }
+    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, 0);
 
     // initialise shared memory
-    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), identifier_hash);
-    ti_state->c2u_memory_name = str8_cat(ti_state->arena, m_event_queue_default_name_prefix, c2u_identifier);
+    String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), ti_state->c2u_memory_id);
     ti_state->c2u_queue = m_event_queue_alloc(.memory_name_identifier = c2u_identifier);
+
+    String8 u2c_identifier = str8_cat(scratch.arena, s("u2c_"), ti_state->u2c_memory_id);
+    //
 
     // first paint
     wm_window_first_paint(ti_state->os_window);
