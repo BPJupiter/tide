@@ -56,6 +56,12 @@ tl_w32_protocol_from_socket(SOCKET s)
 
 // Process Creation
 
+//
+// @CLEANUP
+//
+#define TL_HOOK_CHILD_PROCESSES 1
+global String8 tl_dll_name = str8_lit_comp("P:/tide/build/tidelib.dll");
+
 internal BOOL
 tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
@@ -64,18 +70,18 @@ tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSEC
                                               bInheritHandles, dwCreationFlags,
                                               lpEnvironment, lpCurrentDirectory,
                                               lpStartupInfo, lpProcessInformation);
-    
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-#if 1
+#if TL_HOOK_CHILD_PROCESSES
     Temp scratch = scratch_begin(0, 0);
 
     String8 child_exe = str8_from_16(scratch.arena, str16_cstring((u16 *)lpApplicationName));
-    String8 dll_path = s("P:/tide/build/tidelib.dll"); // @hack
+    String8 dll_path = tl_dll_name;
 
     Process_Launch_Params params = {0};
     {
@@ -102,6 +108,7 @@ tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPS
                                               bInheritHandles, dwCreationFlags,
                                               lpEnvironment, lpCurrentDirectory,
                                               lpStartupInfo, lpProcessInformation);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 #endif
 }
@@ -114,18 +121,47 @@ tl_w32_hook__CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicationName, LPSTR
                                                     bInheritHandles, dwCreationFlags,
                                                     lpEnvironment, lpCurrentDirectory,
                                                     lpStartupInfo, lpProcessInformation);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
+#if TL_HOOK_CHILD_PROCESSES
+    Temp scratch = scratch_begin(0, 0);
+
+    String8 child_exe = str8_from_16(scratch.arena, str16_cstring((u16 *)lpApplicationName));
+    String8 dll_path = tl_dll_name;
+
+    Process_Launch_Params params = {0};
+    {
+        params.cmd_line = str8_split(scratch.arena, str8_from_16(scratch.arena, str16_cstring((u16 *)lpCommandLine)), (u8 *)" ", 1, 0);
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
+        
+        params.flags |= ProcessLaunchFlag_InheritEnv;
+        // bInheritHandles
+    }
+    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, tl_w32_true__CreateProcessW);
+    //bool32 result = hk_parent_start_process_with_hooks(process);
+
+    lpProcessInformation->dwProcessId = process.pid;
+    lpProcessInformation->dwThreadId  = process.main_tid;
+    lpProcessInformation->hProcess    = (HANDLE)process.process.u64[0];
+    lpProcessInformation->hThread     = (HANDLE)process.main_thread.u64[0];
+
+    scratch_end(scratch);
+    return (BOOL)1;
+#else
     BOOL result = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, lpCommandLine,
                                                     lpProcessAttributes, lpThreadAttributes,
                                                     bInheritHandles, dwCreationFlags,
                                                     lpEnvironment, lpCurrentDirectory,
                                                     lpStartupInfo, lpProcessInformation);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
+#endif
 }
 
 internal BOOL
@@ -135,6 +171,7 @@ tl_w32_hook__CreateProcessWithLogonW(LPCWSTR lpUsername, LPCWSTR lpDomain, LPCWS
                                                        lpApplicationName, lpCommandLine, dwCreationFlags,
                                                        lpEnvironment, lpCurrentDirectory,
                                                        lpStartupInfo, lpProcessInformation);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
@@ -145,6 +182,7 @@ tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR 
                                                        lpApplicationName, lpCommandLine, dwCreationFlags,
                                                        lpEnvironment, lpCurrentDirectory,
                                                        lpStartupInfo, lpProcessInformation);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
@@ -164,7 +202,7 @@ tl_w32_proxy__start_routine(LPVOID lpParam)
 
     LPTHREAD_START_ROUTINE target_func  = bundle->original_start;
     LPVOID                 target_param = bundle->original_param;
-    HeapFree(GetProcessHeap(), 0, bundle); // ..destroyed here
+    VirtualFreeEx(GetCurrentProcess(), bundle, 0, MEM_RELEASE);
 
     if(tctx_selected() == 0)
     {
@@ -176,23 +214,69 @@ tl_w32_proxy__start_routine(LPVOID lpParam)
 }
 
 internal HANDLE
-tl_w32_hook__CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameters, DWORD dwCreationFlags, LPDWORD lpThreadId)
+tl_w32_hook__CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId)
 {
-    TL_W32_Thread_Bundle *bundle = (TL_W32_Thread_Bundle *)HeapAlloc(GetProcessHeap(), 0, sizeof(TL_W32_Thread_Bundle)); // heap allocated here..
-    if(!bundle)
+    TL_W32_Thread_Bundle bundle = {0};
+    LPVOID data_address = VirtualAllocEx(GetCurrentProcess(), 0, sizeof(bundle), MEM_COMMIT|MEM_RESERVE, PAGE_READWRITE);
+    if(!data_address)
     {
         // fallback
         return tl_w32_true__CreateThread(lpThreadAttributes, dwStackSize,
-                                         lpStartAddress, lpParameters, // <-- original
+                                         lpStartAddress, lpParameter, // <-- original
                                          dwCreationFlags, lpThreadId);
     }
 
-    bundle->original_start = lpStartAddress;
-    bundle->original_param = lpParameters;
+    bundle.original_start = lpStartAddress;
+    bundle.original_param = lpParameter;
+    WriteProcessMemory(GetCurrentProcess(), data_address, &bundle, sizeof(bundle), 0);
 
     return tl_w32_true__CreateThread(lpThreadAttributes, dwStackSize,
-                                     tl_w32_proxy__start_routine, bundle, // <-- modified
+                                     tl_w32_proxy__start_routine, data_address, // <-- modified
                                      dwCreationFlags, lpThreadId);
+}
+
+internal HANDLE
+tl_w32_hook__CreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId)
+{
+    TL_W32_Thread_Bundle bundle = {0};
+    LPVOID remote_data_address = VirtualAllocEx(hProcess, 0, sizeof(bundle), MEM_COMMIT|MEM_RESERVE, PAGE_READWRITE);
+    if(!remote_data_address)
+    {
+        // fallback
+        return tl_w32_true__CreateRemoteThread(hProcess, lpThreadAttributes, dwStackSize,
+                                               lpStartAddress, lpParameter, // <-- original
+                                               dwCreationFlags, lpThreadId);
+    }
+
+    bundle.original_start = lpStartAddress;
+    bundle.original_param = lpParameter;
+    WriteProcessMemory(hProcess, remote_data_address, &bundle, sizeof(bundle), 0);
+
+    return tl_w32_true__CreateRemoteThread(hProcess, lpThreadAttributes, dwStackSize,
+                                           tl_w32_proxy__start_routine, remote_data_address, // <- modified
+                                           dwCreationFlags, lpThreadId);
+}
+
+internal HANDLE
+tl_w32_hook__CreateRemoteThreadEx(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags, LPPROC_THREAD_ATTRIBUTE_LIST lpAttributeList, LPDWORD lpThreadId)
+{
+    TL_W32_Thread_Bundle bundle = {0};
+    LPVOID remote_data_address = VirtualAllocEx(hProcess, 0, sizeof(bundle), MEM_COMMIT|MEM_RESERVE, PAGE_READWRITE);
+    if(!remote_data_address)
+    {
+        // fallback
+        return tl_w32_true__CreateRemoteThreadEx(hProcess, lpThreadAttributes, dwStackSize,
+                                                 lpStartAddress, lpParameter, // <-- original
+                                                 dwCreationFlags, lpAttributeList, lpThreadId);
+    }
+
+    bundle.original_start = lpStartAddress;
+    bundle.original_param = lpParameter;
+    WriteProcessMemory(hProcess, remote_data_address, &bundle, sizeof(bundle), 0);
+
+    return tl_w32_true__CreateRemoteThreadEx(hProcess, lpThreadAttributes, dwStackSize,
+                                             tl_w32_proxy__start_routine, remote_data_address, // <-- modified
+                                             dwCreationFlags, lpAttributeList, lpThreadId);
 }
 
 /////////////////////////
