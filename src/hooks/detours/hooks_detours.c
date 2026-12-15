@@ -238,7 +238,17 @@ hk_parent_start_process_with_hooks(Rich_Process process)
     return result;
 }
 
-
+hk_hook bool32
+hk_update_process_with_dll(Rich_Process process, bool32 is_32bit, String8 dll_name)
+{
+    //bool32 result = DetourUpdateProcessWithDllEx((HANDLE)process.process.u64[0], 0, is_32bit, &dll_name.str, 1);
+    bool32 result = DetourUpdateProcessWithDll((HANDLE)process.process.u64[0], &dll_name.str, 1);
+    if(!result)
+    {
+        hk_dtr_inspect_error();
+    }
+    return result;
+}
 
 /////////////////////////
 // Functions to be called by the library

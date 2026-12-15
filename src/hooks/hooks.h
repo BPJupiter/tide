@@ -12,6 +12,7 @@
 hk_hook Rich_Process hk_parent_create_process_with_dll(Process_Launch_Params *params, String8 dll_name, void *create_process_func);
 hk_hook Rich_Process hk_parent_create_process_with_dlls(Process_Launch_Params *params, String8_List dll_names, void *create_process_func);
 hk_hook bool32 hk_parent_start_process_with_hooks(Rich_Process process);
+hk_hook bool32 hk_update_process_with_dll(Rich_Process process, bool32 is_32bit, String8 dll_name);
 
 //////////////////////
 // Backend function to be called by the library (hk_lib_)

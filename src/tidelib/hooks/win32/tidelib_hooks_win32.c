@@ -80,28 +80,38 @@ tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPS
 #if TL_HOOK_CHILD_PROCESSES
     Temp scratch = scratch_begin(0, 0);
 
-    String8 child_exe = str8_from_16(scratch.arena, str16_cstring((u16 *)lpApplicationName));
-    String8 dll_path = tl_dll_name;
+    // append lpCommandLine with tide identifiers
+    String8_List new_command_list = {0};
+    str8_list_push(scratch.arena, &new_command_list, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
+    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
+    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
+    String8  new_command_line8  = str8_list_join(scratch.arena, &new_command_list, &(String_Join){.sep = s(" ")});
+    String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
 
-    Process_Launch_Params params = {0};
-    {
-        params.cmd_line = str8_split(scratch.arena, str8_from_16(scratch.arena, str16_cstring((u16 *)lpCommandLine)), (u8 *)" ", 1, 0);
-        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
-        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
-        
-        params.flags |= ProcessLaunchFlag_InheritEnv;
-        // bInheritHandles
-    }
-    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, tl_w32_true__CreateProcessW);
-    //bool32 result = hk_parent_start_process_with_hooks(process);
+    // create suspended process
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessW(lpApplicationName, (LPWSTR)new_command_line16.str,
+                                               lpProcessAttributes, lpThreadAttributes,
+                                               bInheritHandles, dwCreationFlags,
+                                               lpEnvironment, lpCurrentDirectory,
+                                               lpStartupInfo, lpProcessInformation);
 
-    lpProcessInformation->dwProcessId = process.pid;
-    lpProcessInformation->dwThreadId  = process.main_tid;
-    lpProcessInformation->hProcess    = (HANDLE)process.process.u64[0];
-    lpProcessInformation->hThread     = (HANDLE)process.main_thread.u64[0];
+    String8 dll_path = tl_dll_name; // @Cleanup
+
+    Rich_Process process = {0};
+    process.pid                = lpProcessInformation->dwProcessId;
+    process.main_tid           = lpProcessInformation->dwThreadId;
+    process.process.u64[0]     = (u64)lpProcessInformation->hProcess;
+    process.main_thread.u64[0] = (u64)lpProcessInformation->hThread;
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, dll_path);
+
+    // resume process execution
+    DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
 
     scratch_end(scratch);
-    return (BOOL)1;
+    return result1 && result2;
 #else
     BOOL result = tl_w32_true__CreateProcessW(lpApplicationName, lpCommandLine,
                                               lpProcessAttributes, lpThreadAttributes,
@@ -131,28 +141,38 @@ tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWS
 #if TL_HOOK_CHILD_PROCESSES
     Temp scratch = scratch_begin(0, 0);
 
-    String8 child_exe = str8_from_16(scratch.arena, str16_cstring((u16 *)lpApplicationName));
-    String8 dll_path = tl_dll_name;
+    // append lpCommandLine with tide identifiers
+    String8_List new_command_list = {0};
+    str8_list_push(scratch.arena, &new_command_list, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
+    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
+    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
+    String8  new_command_line8  = str8_list_join(scratch.arena, &new_command_list, &(String_Join){.sep = s(" ")});
+    String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
 
-    Process_Launch_Params params = {0};
-    {
-        params.cmd_line = str8_split(scratch.arena, str8_from_16(scratch.arena, str16_cstring((u16 *)lpCommandLine)), (u8 *)" ", 1, 0);
-        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
-        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
-        
-        params.flags |= ProcessLaunchFlag_InheritEnv;
-        // bInheritHandles
-    }
-    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, tl_w32_true__CreateProcessW);
-    //bool32 result = hk_parent_start_process_with_hooks(process);
+    // create suspended process
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, (LPWSTR)new_command_line16.str,
+                                                     lpProcessAttributes, lpThreadAttributes,
+                                                     bInheritHandles, dwCreationFlags,
+                                                     lpEnvironment, lpCurrentDirectory,
+                                                     lpStartupInfo, lpProcessInformation);
 
-    lpProcessInformation->dwProcessId = process.pid;
-    lpProcessInformation->dwThreadId  = process.main_tid;
-    lpProcessInformation->hProcess    = (HANDLE)process.process.u64[0];
-    lpProcessInformation->hThread     = (HANDLE)process.main_thread.u64[0];
+    String8 dll_path = tl_dll_name; // @Cleanup
+
+    Rich_Process process = {0};
+    process.pid                = lpProcessInformation->dwProcessId;
+    process.main_tid           = lpProcessInformation->dwThreadId;
+    process.process.u64[0]     = (u64)lpProcessInformation->hProcess;
+    process.main_thread.u64[0] = (u64)lpProcessInformation->hThread;
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, dll_path);
+
+    // resume process execution
+    DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
 
     scratch_end(scratch);
-    return (BOOL)1;
+    return result1 && result2;
 #else
     BOOL result = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, lpCommandLine,
                                                     lpProcessAttributes, lpThreadAttributes,
