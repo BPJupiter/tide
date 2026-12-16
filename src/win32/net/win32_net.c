@@ -11,52 +11,48 @@ w32_net_endpoint_is_mapped_v4(NET_Endpoint ep)
     return ep.address.u64[0] == 0 && ep.address.u16[4] == 0 && ep.address.u16[5] == 0xffff;
 }
 
-internal struct sockaddr_storage
-w32_net_sockaddr_storage_from_endpoint(NET_Endpoint ep)
+internal void
+w32_net_sockaddr_storage_from_endpoint(SOCKADDR_STORAGE *out, NET_Endpoint *in)
 {
-    struct sockaddr_storage result = {0};
-    if(w32_net_endpoint_is_mapped_v4(ep))
+    if(w32_net_endpoint_is_mapped_v4(in[0]))
     {
-        struct sockaddr_in *v4 = (struct sockaddr_in *)&result;
+        struct sockaddr_in *v4 = (struct sockaddr_in *)out;
         v4->sin_family = AF_INET;
-        v4->sin_port = net_hton_u16(ep.port);
-        v4->sin_addr.s_addr = net_hton_u32(ep.address.u32[3]);
+        v4->sin_port = net_hton_u16(in->port);
+        v4->sin_addr.s_addr = net_hton_u32(in->address.u32[3]);
     }
     else
     {
-        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&result;
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)out;
         v6->sin6_family = AF_INET6;
-        v6->sin6_port = net_hton_u16(ep.port);
+        v6->sin6_port = net_hton_u16(in->port);
         for(u64 i = 0; i < 16; i++)
         {
-            v6->sin6_addr.u.Byte[i] = ep.address.u8[15-i];
+            v6->sin6_addr.u.Byte[i] = in->address.u8[15-i];
         }
     }
-    return result;
 }
 
-internal NET_Endpoint
-w32_net_endpoint_from_sockaddr_storage(struct sockaddr_storage addr)
+internal void
+w32_net_endpoint_from_sockaddr_storage(NET_Endpoint *out, SOCKADDR_STORAGE *in)
 {
-    NET_Endpoint ep = {0};
-    if(addr.ss_family == AF_INET)
+    if(in->ss_family == AF_INET)
     {
-        struct sockaddr_in *v4 = (struct sockaddr_in *)&addr;
-        ep.port = net_ntoh_u16(v4->sin_port);
-        ep.address.u16[5] = 0xffff;
-        ep.address.u32[3] = net_ntoh_u32(v4->sin_addr.s_addr);
+        SOCKADDR_IN *v4 = (SOCKADDR_IN *)in;
+        out->port = net_ntoh_u16(v4->sin_port);
+        out->address.u16[5] = 0xffff;
+        out->address.u32[3] = net_ntoh_u32(v4->sin_addr.s_addr);
     }
-    else if(addr.ss_family == AF_INET6)
+    else if(in->ss_family == AF_INET6)
     {
-        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&addr;
-        ep.port = net_ntoh_u16(v6->sin6_port);
+        SOCKADDR_IN6 *v6 = (SOCKADDR_IN6 *)in;
+        out->port = net_ntoh_u16(v6->sin6_port);
         for(u64 i = 0; i < 16; i++)
         {
-            ep.address.u8[15-i] = v6->sin6_addr.u.Byte[i];
+            out->address.u8[15-i] = v6->sin6_addr.u.Byte[i];
         }
     }
-    ep.kind = w32_net_endpoint_is_mapped_v4(ep) ? NET_EndpointKind_IPv4 : NET_EndpointKind_IPv6;
-    return ep;
+    out->kind = w32_net_endpoint_is_mapped_v4(out[0]) ? NET_EndpointKind_IPv4 : NET_EndpointKind_IPv6;
 }
 
 
@@ -90,7 +86,8 @@ internal void w32_net_listener_thread_entry_point(void *p)
             MemoryCopy(&addr, session->tcp_accept_buffer + sizeof(struct sockaddr_storage) + 16, sizeof(addr));
 
             // unpack socket's endpoint info
-            NET_Endpoint endpoint = w32_net_endpoint_from_sockaddr_storage(addr);
+            NET_Endpoint endpoint = {0};
+            w32_net_endpoint_from_sockaddr_storage(&endpoint, &addr);
 
             // unpack endpoint
             u64 hash = u64_hash_from_str8(str8_struct(&endpoint));
@@ -298,7 +295,8 @@ internal void net_async_tick(void)
             if(con == 0)
             {
                 // convert endpoint -> sockaddr
-                struct sockaddr_storage endpoint_sockaddr = w32_net_sockaddr_storage_from_endpoint(t->endpoint);
+                struct sockaddr_storage endpoint_sockaddr = {0};
+                w32_net_sockaddr_storage_from_endpoint(&endpoint_sockaddr, &t->endpoint);
                 int endpoint_sockaddr_size = endpoint_sockaddr.ss_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
                 
                 // create

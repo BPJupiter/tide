@@ -356,7 +356,9 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0; // @TODO: Do something with this in measurement_engine.
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -373,6 +375,8 @@ tl_w32_hook__send(SOCKET s, const char *buf, int len, int flags)
     String8 buffer = str8((u8 *)buf, len);
     //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: strings don't work in shared memory
 
+    event.os = m_network_function_kind_os_table[event.network_function_kind]; // @Cleanup: this table can probably go and have os initialised in m_event_make();
+    
     // call into core
     // @Cleanup: given how ubiquitous this is proving to be, we can probably factor it into a small helper function.
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -389,7 +393,9 @@ tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADD
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0; // @TODO
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -401,6 +407,8 @@ tl_w32_hook__sendto(SOCKET s, const char *buf, int len, int flags, const SOCKADD
     // store payload information
     String8 buffer = str8((u8 *)buf, len);
     //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind];
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -417,7 +425,9 @@ tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0; // @TODO
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -436,6 +446,8 @@ tl_w32_hook__WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
         //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind];
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -452,7 +464,9 @@ tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWOR
     Temp scratch = scratch_begin(0, 0);
 
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0; // @TODO
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -467,6 +481,8 @@ tl_w32_hook__WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWOR
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
         //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind];
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -483,7 +499,9 @@ tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0; // @TODO
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -499,6 +517,8 @@ tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags)
     // extract payload information
     String8 buffer = str8(buf, len);
     //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind];
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -515,7 +535,9 @@ tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, i
     Temp scratch = scratch_begin(0, 0);
     
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0;
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -530,6 +552,8 @@ tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, i
     // extract payload information
     String8 buffer = str8(buf, len);
     //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind]; // @Cleanup
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
@@ -546,7 +570,9 @@ tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
     Temp scratch = scratch_begin(0, 0);
 
     // grab event identifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0;
+    
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -566,6 +592,8 @@ tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD 
         //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
 
+    event.os = m_network_function_kind_os_table[event.network_function_kind]; // @Cleanup
+
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];
     u64 result = tl_hook_kind_core_hook_table[hook_kind](&event);
@@ -581,7 +609,9 @@ tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDW
     Temp scratch = scratch_begin(0, 0);
 
     // grab event indentifiers
-    M_Event event = {0};
+    M_Event event = m_event_make();
+    event.kind = 0;
+
     event.socket.u64[0] = (u64)s;
     event.network_function_kind = tl_w32_network_function_kind_from_hook(s(this_function_name));
     event.protocol = tl_w32_protocol_from_socket(s);
@@ -599,6 +629,8 @@ tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDW
         String8 buffer = str8(lpBuffers[i].buf, lpBuffers[i].len);
         //str8_list_push(scratch.arena, &event.payloads, buffer); // @broken: see above
     }
+
+    event.os = m_network_function_kind_os_table[event.network_function_kind]; // @Cleanup
 
     // call into core
     TL_HookKind hook_kind = tl_network_function_kind_hook_kind_table[event.network_function_kind];

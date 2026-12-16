@@ -209,11 +209,17 @@ ti_frame(void)
     UI_PaneF(r2f32p(30, 30, 30+ui_top_font_size()*100, ui_top_font_size()*60), "###ctx_dev_menu")
     {
         ui_labelf("Network Events From Process: %S: %I64u", ti_state->exe, ti_state->c2u_events.count);
+        ui_labelf("Local DNS servers:");
+        NET_Endpoint_List local_dns_endpoints = dns_get_local_nameserver_endpoints(scratch.arena);
+        for(NET_Endpoint_Node *n = local_dns_endpoints.first; n != 0; n = n->next)
+        {
+            ui_labelf("%S", net_string_from_endpoint(scratch.arena, n->v));
+        }
         ui_divider(ui_em(1.f, 1.f));
         u64 y = 0;
         for(M_Event_Node *event = ti_state->c2u_events.first; event != 0; event = event->next, y += 1)
         {
-            ui_labelf("%I64u | network function: %S", y, m_string_from_network_function_kind(event->v.network_function_kind));
+            ui_labelf("%I64u | (PID=%I32u, TID=%I32u) :: %S :: (%S --> %S)", y, event->v.pid, event->v.tid, m_string_from_network_function_kind(event->v.network_function_kind), net_string_from_endpoint(scratch.arena, event->v.source_endpoint), net_string_from_endpoint(scratch.arena, event->v.target_endpoint));
         }
     }
 

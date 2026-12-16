@@ -34,6 +34,10 @@ struct M_Event
     M_EventKind kind;
     u64 timestamp;
 
+    // process information
+    u32 pid;
+    u32 tid;
+
     // bundle
     M_Socket socket;
     M_NetworkFunctionKind network_function_kind;
@@ -63,5 +67,10 @@ struct M_Event_List
     M_Event_Node *last;
     u64 count;
 };
+
+/////////////////////
+// Event Construction Helpers
+
+internal M_Event m_event_make(void);
 
 #endif // MEAUSREMENT_ENGINE_USER_H

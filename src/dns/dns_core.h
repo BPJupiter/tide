@@ -146,6 +146,8 @@ internal bool32 dns_is_blocked_on_this_network(void);
 ////////////////////////////////////////
 // @per_os_impl Sytem DNS Info
 
-internal String8_List dns_get_local_nameservers(Arena *arena);
+#if defined(NET_H)
+internal NET_Endpoint_List dns_get_local_nameserver_endpoints(Arena *arena);
+#endif
 
 #endif // DNS_CORE_H

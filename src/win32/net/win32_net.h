@@ -64,9 +64,8 @@ global W32_NET_State *w32_net_state = 0;
 // Conversion Helpers
 
 internal bool32 w32_net_endpoint_is_mapped_v4(NET_Endpoint ep);
-internal struct sockaddr_storage w32_net_sockaddr_storage_from_endpoint(NET_Endpoint ep);
-internal NET_Endpoint w32_net_endpoint_from_sockaddr_storage(struct sockaddr_storage storage);
-
+internal void w32_net_sockaddr_storage_from_endpoint(SOCKADDR_STORAGE *out, NET_Endpoint *in);
+internal void w32_net_endpoint_from_sockaddr_storage(NET_Endpoint *out, SOCKADDR_STORAGE *in);
 
 //////////////////////
 // Listeners Threads

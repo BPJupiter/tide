@@ -4,9 +4,10 @@
 /////////////////////////////////////////
 // @per_os_impl System DNS Info
 
-internal String8_List dns_get_local_nameservers(Arena *arena)
+internal NET_Endpoint_List
+dns_get_local_nameserver_endpoints(Arena *arena)
 {
-    String8_List result = {0};
+    NET_Endpoint_List result = {0};
     Temp scratch = scratch_begin(&arena, 1);
 
     u32 i = 0;
@@ -34,35 +35,35 @@ internal String8_List dns_get_local_nameservers(Arena *arena)
 
     if (NO_ERROR == ret) {
         pCurrAddresses = pAddresses;
-        while (pCurrAddresses) {
-            // This suffix length check is to filter out the loopback
-            // which is always active and has no suffix.
-            // This MAY break because I have no idea what standard
-            // practice is around dns suffix advertisement.
-            if ((pCurrAddresses->OperStatus == IfOperStatusUp)
-                /*&& (0 != wcslen(pCurrAddresses->DnsSuffix))*/) {
+        for(IP_ADAPTER_ADDRESSES *adapter = pAddresses; adapter != 0; adapter = adapter->Next)
+        {
+            if(adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+            {
+                continue;
+            }
 
-                pDns = pCurrAddresses->FirstDnsServerAddress;
-                if (pDns) {
-                    for (i = 0; pDns != 0; i++) {
-                        SOCKADDR *sa = pDns->Address.lpSockaddr;
-                        char ipStr[INET6_ADDRSTRLEN] = {0};
-                            
-                        if (sa->sa_family == AF_INET) {
-                            SOCKADDR_IN *sa_in = (SOCKADDR_IN *)sa;
-                            inet_ntop(AF_INET, &(sa_in->sin_addr), ipStr, sizeof(ipStr));
-                            str8_list_pushf(arena, &result, "%s", ipStr);
-                        }
-                        else if (sa->sa_family == AF_INET6) {
-                            SOCKADDR_IN6 *sa_in6 = (SOCKADDR_IN6 *)sa;
-                            inet_ntop(AF_INET6, &(sa_in6->sin6_addr), ipStr, sizeof(ipStr));
-                            str8_list_pushf(arena, &result, "%s", ipStr);
-                        }
-                        pDns = pDns->Next;
-                    }
+            for(IP_ADAPTER_DNS_SERVER_ADDRESS *server = adapter->FirstDnsServerAddress; server != 0; server = server->Next)
+            {
+                SOCKADDR_STORAGE address = {0};
+                MemoryCopy(&address, server->Address.lpSockaddr, server->Address.iSockaddrLength);
+                
+                NET_Endpoint ep = {0};
+                w32_net_endpoint_from_sockaddr_storage(&ep, &address);
+                ep.port = 53;
+
+                bool32 is_duplicate = 0;
+                for(NET_Endpoint_Node *n = result.first; n != 0 && !is_duplicate; n = n->next)
+                {
+                    is_duplicate = MemoryMatchStruct(&n->v, &ep);
+                }
+                if(!is_duplicate)
+                {
+                    NET_Endpoint_Node *node = push_array(arena, NET_Endpoint_Node, 1);
+                    node->v = ep;
+                    SLLQueuePush(result.first, result.last, node);
+                    result.count += 1;
                 }
             }
-            pCurrAddresses = pCurrAddresses->Next;
         }
     }
 

@@ -26,6 +26,21 @@ struct NET_Endpoint
     u128 address;
 };
 
+typedef struct NET_Endpoint_Node NET_Endpoint_Node;
+struct NET_Endpoint_Node
+{
+    NET_Endpoint_Node *next;
+    NET_Endpoint v;
+};
+
+typedef struct NET_Endpoint_List NET_Endpoint_List;
+struct NET_Endpoint_List
+{
+    NET_Endpoint_Node *first;
+    NET_Endpoint_Node *last;
+    u64 count;
+};
+
 ////////////////////////////////////
 // Host <-> Network Byte ordering
 
