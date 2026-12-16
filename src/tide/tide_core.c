@@ -73,7 +73,26 @@ ti_frame(void)
     ProfBeginFunction();
     Temp scratch = scratch_begin(0, 0);
 
-    /////////////////
+    ////////////////////////
+    // animate all views
+    f32 slow_rate = 1 - pow_f32(2, (-10.f*ti_state->frame_dt));
+    f32 fast_rate = 1 - pow_f32(2, (-40.f*ti_state->frame_dt));
+    {
+        f32 scroll_x_diff = (-ti_state->scroll_pos.x.off);
+        f32 scroll_y_diff = (-ti_state->scroll_pos.y.off);
+        ti_state->scroll_pos.x.off += scroll_x_diff*fast_rate;
+        ti_state->scroll_pos.y.off += scroll_y_diff*fast_rate;
+        if(abs_f32(scroll_x_diff) <= 0.01f)
+        {
+            ti_state->scroll_pos.x.off = 0;
+        }
+        if(abs_f32(scroll_y_diff) <= 0.01)
+        {
+            ti_state->scroll_pos.y.off = 0;
+        }
+    }
+
+    ////////////////////////
     // get events from the OS
     //
     WM_Event_List wm_events = wm_get_events(scratch.arena, 0);
@@ -202,13 +221,24 @@ ti_frame(void)
     ui_push_font(ti_state->font);
     ui_push_font_size(ti_state->font_size);
     ui_push_text_padding(floor_f32(ti_state->font_size * 0.3f));
-    
-    Rng2f32 window_rect = wm_rect_from_window(ti_state->os_window);
 
-    ui_set_next_flags(UI_BoxFlag_ViewScrollY|UI_BoxFlag_AllowOverflowY|UI_BoxFlag_ViewClamp);
-    UI_PaneF(r2f32p(30, 30, 30+ui_top_font_size()*100, ui_top_font_size()*60), "###ctx_dev_menu")
+    ////////////////////////////
+    //- rjf: @window_ui_part calculate top-level rectangles/sizes
+    //
+    f32 window_edge_px = ui_top_font_size()*0.2f;
+    Rng2f32 window_rect = wm_client_rect_from_window(ti_state->os_window);
+    Vec2f32 window_rect_dim = dim_2f32(window_rect);
+    f32 top_bar_dim_px = floor_f32(ui_top_font_size()*3.f);
+    Rng2f32 top_bar_rect = r2f32p(window_rect.x0, window_rect.y0, window_rect.x0+window_rect_dim.x, window_rect.y0+top_bar_dim_px);
+    Rng2f32 bottom_bar_rect = r2f32p(window_rect.x0, window_rect_dim.y - top_bar_dim_px, window_rect.x0+window_rect_dim.x, window_rect.y0+window_rect_dim.y);
+    Rng2f32 content_rect = r2f32p(window_rect.x0, top_bar_rect.y1 + window_edge_px*1.5f, window_rect.x0+window_rect_dim.x, bottom_bar_rect.y0);
+    content_rect = pad_2f32(content_rect, -window_edge_px);
+    
+    ui_set_next_flags(UI_BoxFlag_AllowOverflowY);
+    UI_PaneF(content_rect, "###ctx_dev_menu")
     {
         ui_labelf("Network Events From Process: %S: %I64u", ti_state->exe, ti_state->c2u_events.count);
+        ui_divider(ui_em(1.f, 1.f));
         ui_labelf("Local DNS servers:");
         NET_Endpoint_List local_dns_endpoints = dns_get_local_nameserver_endpoints(scratch.arena);
         for(NET_Endpoint_Node *n = local_dns_endpoints.first; n != 0; n = n->next)
@@ -216,10 +246,32 @@ ti_frame(void)
             ui_labelf("%S", net_string_from_endpoint(scratch.arena, n->v));
         }
         ui_divider(ui_em(1.f, 1.f));
-        u64 y = 0;
-        for(M_Event_Node *event = ti_state->c2u_events.first; event != 0; event = event->next, y += 1)
+
+        UI_Scroll_List_Params scroll_list_params = {0};
+        scroll_list_params.flags         = UI_ScrollListFlag_All;
+        scroll_list_params.row_height_px = ui_top_font_size()*1.5f;
+        scroll_list_params.dim_px        = dim_2f32(content_rect);
+        scroll_list_params.item_range    = r1s64(0, ti_state->c2u_events.count);
+        scroll_list_params.cursor_min_is_empty_selection[Axis2_Y] = 1;
+        
+        Rng1s64 visible_range = {0};
+        UI_Scroll_List_Signal sig = {0};
+        UI_ScrollList(&scroll_list_params, &ti_state->scroll_pos.y,
+                      0,
+                      0,
+                      &visible_range,
+                      &sig)
         {
-            ui_labelf("%I64u | (PID=%I32u, TID=%I32u) :: %S :: (%S --> %S)", y, event->v.pid, event->v.tid, m_string_from_network_function_kind(event->v.network_function_kind), net_string_from_endpoint(scratch.arena, event->v.source_endpoint), net_string_from_endpoint(scratch.arena, event->v.target_endpoint));
+            M_Event_Array c2u_event_array = m_event_array_from_list(scratch.arena, ti_state->c2u_events);
+            for(s64 it = visible_range.min; it < visible_range.max; it += 1)
+            {
+                M_Event *event = &c2u_event_array.v[it];
+                UI_Box *row = ui_build_box_from_stringf(UI_BoxFlag_DrawBackground|UI_BoxFlag_Clickable, "row_%I64x", it);
+                UI_Parent(row)
+                {
+                    ui_labelf("%I64u | (PID=%I32u, TID=%I32u) :: %S :: (%S --> %S)", it, event->pid, event->tid, m_string_from_network_function_kind(event->network_function_kind), net_string_from_endpoint(scratch.arena, event->source_endpoint), net_string_from_endpoint(scratch.arena, event->target_endpoint));
+                }
+            }
         }
     }
 

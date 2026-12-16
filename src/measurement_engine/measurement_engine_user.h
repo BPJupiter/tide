@@ -68,9 +68,17 @@ struct M_Event_List
     u64 count;
 };
 
+typedef struct M_Event_Array M_Event_Array;
+struct M_Event_Array
+{
+    M_Event *v;
+    u64 count;
+};
+
 /////////////////////
 // Event Construction Helpers
 
 internal M_Event m_event_make(void);
+internal M_Event_Array m_event_array_from_list(Arena *arena, M_Event_List events);
 
 #endif // MEAUSREMENT_ENGINE_USER_H
