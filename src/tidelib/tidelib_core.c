@@ -10,7 +10,7 @@
 // On Load/Unload Points
 
 internal void
-tl_load_point(void)
+tl_load_point(Cmd_Line *cmdline)
 {
     Temp scratch = scratch_begin(0, 0);
     
@@ -22,9 +22,9 @@ tl_load_point(void)
     tl_state = push_array(arena, TL_State, 1);
     tl_state->arena = arena;
 
-    Cmd_Line *cmdline = &get_process_info()->cmdline;
-    tl_state->c2u_memory_id = cmd_line_string(cmdline, s("tide_c2u_id"));
-    tl_state->u2c_memory_id = cmd_line_string(cmdline, s("tide_u2c_id"));
+    tl_state->dll           = str8_copy(tl_state->arena, cmd_line_string(cmdline, s("tidelib_dll")));
+    tl_state->c2u_memory_id = str8_copy(tl_state->arena, cmd_line_string(cmdline, s("tide_c2u_id")));
+    tl_state->u2c_memory_id = str8_copy(tl_state->arena, cmd_line_string(cmdline, s("tide_u2c_id")));
     String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), tl_state->c2u_memory_id);
     String8 u2c_identifier = str8_cat(scratch.arena, s("u2c_"), tl_state->u2c_memory_id);
     

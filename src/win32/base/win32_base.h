@@ -138,6 +138,12 @@ internal void w32_system_time_from_date_time(SYSTEMTIME *out, Date_Time *in);
 internal void w32_dense_time_from_file_time(Dense_Time *out, FILETIME *in);
 internal u32 w32_sleep_ms_from_endt_us(u64 endt_us);
 
+////////////////////////////////
+// Process Info Conversion Helpers
+
+internal void w32_process_information_from_rich_process(PROCESS_INFORMATION *out, Rich_Process *in);
+internal void w32_rich_process_from_process_information(Rich_Process *out, PROCESS_INFORMATION *in);
+
 ///////////////////////
 // Entity Functions
 

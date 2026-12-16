@@ -15,21 +15,14 @@ ti_init(Cmd_Line *cmdline)
 {
     Temp scratch = scratch_begin(0, 0);
 
-    if(cmdline->inputs.node_count == 0)
-    {
-        fprintf(stderr, "ERROR: No exe given\n");
-        scratch_end(scratch);
-        return;
-    }
-
     // initialise graphical state and create window
     Arena *arena = arena_alloc();
     ti_state = push_array(arena, TI_State, 1);
     ti_state->arena = arena;
     ti_state->c2u_arena = arena_alloc();
     ti_state->os_window = wm_window_open(r2f32p(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
-                                      WM_WindowFlag_UseDefaultPosition,
-                                      s("TIDE"));
+                                         WM_WindowFlag_UseDefaultPosition,
+                                         s("TIDE"));
     ti_state->r_window = r_window_equip(ti_state->os_window);
     ti_state->ui = ui_state_alloc();
     ti_state->font = fnt_tag_from_path(s("P:/tide/data/Inconsolata-Regular.ttf"));
@@ -40,18 +33,23 @@ ti_init(Cmd_Line *cmdline)
     ti_state->c2u_memory_id = str8f(ti_state->arena, "%I64x", u64_hash_from_str8(ti_state->exe));
     ti_state->u2c_memory_id = str8f(ti_state->arena, "%I64x", u64_hash_from_str8(ti_state->exe));
 
-    String8 dll_path = s("P:/tide/build/tidelib.dll"); // @hack
+    ti_state->dll = cmd_line_string(cmdline, s("tidelib_dll"));
+    if(!cmd_line_has_flag(cmdline, s("tidelib_dll")))
+    {
+        ti_state->dll = s("P:/tide/build/tidelib.dll");
+    }
     
     // create suspended child process
     Process_Launch_Params params = {0};
     {
         str8_list_push(scratch.arena, &params.cmd_line, ti_state->exe);
+        str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tidelib_dll="), ti_state->dll));
         str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_c2u_id="), ti_state->c2u_memory_id));
         str8_list_push(scratch.arena, &params.cmd_line, str8_cat(scratch.arena, s("--tide_u2c_id="), ti_state->u2c_memory_id));
         params.flags |= ProcessLaunchFlag_CreateSuspended;
         params.flags |= ProcessLaunchFlag_InheritEnv;
     }
-    Rich_Process process = hk_parent_create_process_with_dll(&params, dll_path, 0);
+    Rich_Process process = hk_parent_create_process_with_dll(&params, ti_state->dll, 0);
 
     // initialise shared memory
     String8 c2u_identifier = str8_cat(scratch.arena, s("c2u_"), ti_state->c2u_memory_id);

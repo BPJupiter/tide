@@ -56,100 +56,115 @@ tl_w32_protocol_from_socket(SOCKET s)
 
 // Process Creation
 
-//
-// @CLEANUP
-//
-#define TL_HOOK_CHILD_PROCESSES 1
-global String8 tl_dll_name = str8_lit_comp("P:/tide/build/tidelib.dll");
-
 internal BOOL
 tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-    BOOL result = tl_w32_true__CreateProcessA(lpApplicationName, lpCommandLine,
-                                              lpProcessAttributes, lpThreadAttributes,
-                                              bInheritHandles, dwCreationFlags,
-                                              lpEnvironment, lpCurrentDirectory,
-                                              lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
+    Temp scratch = scratch_begin(0, 0);
+
+    // append lpCommandLine with tide attribtues
+    String8 new_command_line = tl_append_command_line_with_tide_attributes(scratch.arena, str8_cstring(lpCommandLine));
+
+    // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessA(lpApplicationName, (LPSTR)new_command_line.str,
+                                               lpProcessAttributes, lpThreadAttributes,
+                                               bInheritHandles, dwCreationFlags,
+                                               lpEnvironment, lpCurrentDirectory,
+                                               lpStartupInfo, lpProcessInformation);
+    Rich_Process process = {0};
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
+
+    // resume process if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
+    
+    scratch_end(scratch);
+    return result1 && result2;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-#if TL_HOOK_CHILD_PROCESSES
     Temp scratch = scratch_begin(0, 0);
 
-    // append lpCommandLine with tide identifiers
-    String8_List new_command_list = {0};
-    str8_list_push(scratch.arena, &new_command_list, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
-    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
-    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
-    String8  new_command_line8  = str8_list_join(scratch.arena, &new_command_list, &(String_Join){.sep = s(" ")});
+    // append lpCommandLine with tide attributes
+    String8  new_command_line8  = tl_append_command_line_with_tide_attributes(scratch.arena, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
     String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
 
     // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
     dwCreationFlags |= CREATE_SUSPENDED;
     BOOL result1 = tl_w32_true__CreateProcessW(lpApplicationName, (LPWSTR)new_command_line16.str,
                                                lpProcessAttributes, lpThreadAttributes,
                                                bInheritHandles, dwCreationFlags,
                                                lpEnvironment, lpCurrentDirectory,
                                                lpStartupInfo, lpProcessInformation);
-
-    String8 dll_path = tl_dll_name; // @Cleanup
-
     Rich_Process process = {0};
-    process.pid                = lpProcessInformation->dwProcessId;
-    process.main_tid           = lpProcessInformation->dwThreadId;
-    process.process.u64[0]     = (u64)lpProcessInformation->hProcess;
-    process.main_thread.u64[0] = (u64)lpProcessInformation->hThread;
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
 
     // update suspended process' image with our dll
-    bool32 result2 = hk_update_process_with_dll(process, 0, dll_path);
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
 
-    // resume process execution
-    DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    // resume process execution if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
 
     scratch_end(scratch);
     return result1 && result2;
-#else
-    BOOL result = tl_w32_true__CreateProcessW(lpApplicationName, lpCommandLine,
-                                              lpProcessAttributes, lpThreadAttributes,
-                                              bInheritHandles, dwCreationFlags,
-                                              lpEnvironment, lpCurrentDirectory,
-                                              lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
-#endif
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-    BOOL result = tl_w32_true__CreateProcessAsUserA(hToken, lpApplicationName, lpCommandLine,
-                                                    lpProcessAttributes, lpThreadAttributes,
-                                                    bInheritHandles, dwCreationFlags,
-                                                    lpEnvironment, lpCurrentDirectory,
-                                                    lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
+    Temp scratch = scratch_begin(0, 0);
+
+    // append lpCommandLine with tide attributes
+    String8 new_command_line = tl_append_command_line_with_tide_attributes(scratch.arena, str8_cstring(lpCommandLine));
+
+    // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessAsUserA(hToken, lpApplicationName, (LPSTR)new_command_line.str,
+                                                     lpProcessAttributes, lpThreadAttributes,
+                                                     bInheritHandles, dwCreationFlags,
+                                                     lpEnvironment, lpCurrentDirectory,
+                                                     lpStartupInfo, lpProcessInformation);
+
+    Rich_Process process = {0};
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
+
+    // resume process execution if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
+    
+    scratch_end(scratch);
+    return result1 && result2;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-#if TL_HOOK_CHILD_PROCESSES
     Temp scratch = scratch_begin(0, 0);
 
-    // append lpCommandLine with tide identifiers
-    String8_List new_command_list = {0};
-    str8_list_push(scratch.arena, &new_command_list, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
-    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_c2u_id="), tl_state->c2u_memory_id));
-    str8_list_push(scratch.arena, &new_command_list, str8_cat(scratch.arena, s("--tide_u2c_id="), tl_state->u2c_memory_id));
-    String8  new_command_line8  = str8_list_join(scratch.arena, &new_command_list, &(String_Join){.sep = s(" ")});
+    // append lpCommandLine with tide attributes
+    String8  new_command_line8  = tl_append_command_line_with_tide_attributes(scratch.arena, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
     String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
 
     // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
     dwCreationFlags |= CREATE_SUSPENDED;
     BOOL result1 = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, (LPWSTR)new_command_line16.str,
                                                      lpProcessAttributes, lpThreadAttributes,
@@ -157,53 +172,86 @@ tl_w32_hook__CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWS
                                                      lpEnvironment, lpCurrentDirectory,
                                                      lpStartupInfo, lpProcessInformation);
 
-    String8 dll_path = tl_dll_name; // @Cleanup
 
     Rich_Process process = {0};
-    process.pid                = lpProcessInformation->dwProcessId;
-    process.main_tid           = lpProcessInformation->dwThreadId;
-    process.process.u64[0]     = (u64)lpProcessInformation->hProcess;
-    process.main_thread.u64[0] = (u64)lpProcessInformation->hThread;
-
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
+    
     // update suspended process' image with our dll
-    bool32 result2 = hk_update_process_with_dll(process, 0, dll_path);
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
 
-    // resume process execution
-    DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    // resume process execution if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
 
     scratch_end(scratch);
     return result1 && result2;
-#else
-    BOOL result = tl_w32_true__CreateProcessAsUserW(hToken, lpApplicationName, lpCommandLine,
-                                                    lpProcessAttributes, lpThreadAttributes,
-                                                    bInheritHandles, dwCreationFlags,
-                                                    lpEnvironment, lpCurrentDirectory,
-                                                    lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
-#endif
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessWithLogonW(LPCWSTR lpUsername, LPCWSTR lpDomain, LPCWSTR lpPassword, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-    BOOL result = tl_w32_true__CreateProcessWithLogonW(lpUsername, lpDomain, lpPassword, dwLogonFlags,
-                                                       lpApplicationName, lpCommandLine, dwCreationFlags,
-                                                       lpEnvironment, lpCurrentDirectory,
-                                                       lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
+    Temp scratch = scratch_begin(0, 0);
+
+    // append lpCommandLine with tide attributes
+    String8  new_command_line8  = tl_append_command_line_with_tide_attributes(scratch.arena, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
+    String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
+
+    // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessWithLogonW(lpUsername, lpDomain, lpPassword, dwLogonFlags,
+                                                        lpApplicationName, (LPWSTR)new_command_line16.str,
+                                                        dwCreationFlags, lpEnvironment, lpCurrentDirectory,
+                                                        lpStartupInfo, lpProcessInformation);
+    Rich_Process process = {0};
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
+
+    // resume process execution if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
+
+    scratch_end(scratch);
+    return result1 && result2;
 }
 
 internal BOOL
 tl_w32_hook__CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-    BOOL result = tl_w32_true__CreateProcessWithTokenW(hToken, dwLogonFlags,
-                                                       lpApplicationName, lpCommandLine, dwCreationFlags,
-                                                       lpEnvironment, lpCurrentDirectory,
-                                                       lpStartupInfo, lpProcessInformation);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
-    return result;
+    Temp scratch = scratch_begin(0, 0);
+
+    // append lpCommandLine with tide attributes
+    String8  new_command_line8  = tl_append_command_line_with_tide_attributes(scratch.arena, str8_from_16(scratch.arena, str16_cstring(lpCommandLine)));
+    String16 new_command_line16 = str16_from_8(scratch.arena, new_command_line8);
+
+    // create suspended process
+    bool32 is_process_already_suspended = dwCreationFlags & CREATE_SUSPENDED;
+    dwCreationFlags |= CREATE_SUSPENDED;
+    BOOL result1 = tl_w32_true__CreateProcessWithTokenW(hToken, dwLogonFlags,
+                                                        lpApplicationName, (LPWSTR)new_command_line16.str,
+                                                        dwCreationFlags, lpEnvironment, lpCurrentDirectory,
+                                                        lpStartupInfo, lpProcessInformation);
+    
+    Rich_Process process = {0};
+    w32_rich_process_from_process_information(&process, lpProcessInformation);
+
+    // update suspended process' image with our dll
+    bool32 result2 = hk_update_process_with_dll(process, 0, tl_state->dll);
+
+    // resume process execution if not already suspended
+    if(!is_process_already_suspended)
+    {
+        DWORD prev_suspend_count = ResumeThread((HANDLE)process.main_thread.u64[0]);
+    }
+
+    scratch_end(scratch);
+    return result1 && result2;
 }
 
 // Thread Creation

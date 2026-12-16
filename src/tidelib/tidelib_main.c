@@ -30,9 +30,9 @@
 // On Load/Unload Points
 
 internal void
-library_load_point(void)
+library_load_point(Cmd_Line *cmdline)
 {
-    tl_load_point();
+    tl_load_point(cmdline);
 }
 
 internal void

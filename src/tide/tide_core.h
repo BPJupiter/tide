@@ -34,6 +34,7 @@ struct TI_State
 
     // measurement state
     String8 exe;
+    String8 dll;
     Arena *u2c_arena;
     Arena *c2u_arena;
     M_Event_List u2c_events;

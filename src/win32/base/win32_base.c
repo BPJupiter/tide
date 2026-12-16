@@ -128,6 +128,27 @@ internal u32 w32_unix_time_from_file_time(FILETIME file_time)
     return unix_time32;
 }
 
+////////////////////////////////
+// Process Info Conversion Helpers
+
+internal void
+w32_process_information_from_rich_process(PROCESS_INFORMATION *out, Rich_Process *in)
+{
+    out->dwProcessId = in->pid;
+    out->dwThreadId  = in->main_tid;
+    out->hProcess    = (HANDLE)in->process.u64[0];
+    out->hThread     = (HANDLE)in->main_thread.u64[0];
+}
+
+internal void
+w32_rich_process_from_process_information(Rich_Process *out, PROCESS_INFORMATION *in)
+{
+    out->pid                = in->dwProcessId;
+    out->main_tid           = in->dwThreadId;
+    out->process.u64[0]     = (u64)in->hProcess;
+    out->main_thread.u64[0] = (u64)in->hThread;
+}
+
 ///////////////////////
 // Entity Functions
 
@@ -1673,10 +1694,7 @@ process_launch(Process_Launch_Params *params)
         
         if(group_is_ok && autoresume_is_ok)
         {
-            result.process.u64[0]     = (u64)process_info.hProcess;
-            result.main_thread.u64[0] = (u64)process_info.hThread;
-            result.pid                = (u32)process_info.dwProcessId;
-            result.main_tid           = (u32)process_info.dwThreadId;
+            w32_rich_process_from_process_information(&result, &process_info);
         }
         else
         {
@@ -2131,13 +2149,16 @@ internal LONG WINAPI win32_exception_filter(EXCEPTION_POINTERS *exception_ptrs)
 #undef OS_WINDOWS // shlwapi uses its own OS_WINDOWS include inside
 #define OS_WINDOWS 1
 
-internal Cmd_Line *
-w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc, WCHAR **wargv)
+internal void
+w32_entry_point_caller(int argc, WCHAR **wargv)
 {
+    SetUnhandledExceptionFilter(&win32_exception_filter);
+
     // Dynamically load windows functions which are not garuanteed in all SDKs
     {
 #define X(n) w32_##n##_func = (void*)GetProcAddress(module, Stringify(n));
         HMODULE module;
+        
         module = LoadLibraryA("kernel32.dll");
         W32_KERNEL32_EXT_XLIST
         FreeLibrary(module);
@@ -2155,6 +2176,37 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
         #undef X
     }
 
+    // Try to allow large pages if we can
+    bool32 large_pages_allowed = 0;
+    {
+        HANDLE token;
+        if(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY, &token))
+        {
+            LUID luid;
+            if(LookupPrivilegeValue(0, SE_LOCK_MEMORY_NAME, &luid))
+            {
+                TOKEN_PRIVILEGES priv;
+                priv.PrivilegeCount = 1;
+                priv.Privileges[0].Luid = luid;
+                priv.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+                large_pages_allowed = !!AdjustTokenPrivileges(token, 0, &priv, sizeof(priv), 0, 0);
+            }
+            CloseHandle(token);
+        }
+    }
+
+    // get RIO extension function table
+    {
+        // NOTE: need to get functions pointers to RIO functions, and that requires a dummy socket.
+        WSADATA WinSockData;
+        WSAStartup(MAKEWORD(2, 2), &WinSockData);
+        GUID guid = WSAID_MULTIPLE_RIO;
+        DWORD rio_byte;
+        SOCKET Sock = socket(AF_UNSPEC, SOCK_STREAM, IPPROTO_TCP);
+        WSAIoctl(Sock, SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER, &guid, sizeof(guid), (void **)&w32_rio_functions, sizeof(w32_rio_functions), &rio_byte, 0, 0);
+        closesocket(Sock);
+    }
+
     // Get system info
     SYSTEM_INFO sysinfo = {0};
     GetSystemInfo(&sysinfo);
@@ -2166,7 +2218,8 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
     {
         w32_state.microsecond_resolution = 1;
         LARGE_INTEGER large_int_resolution;
-        if (QueryPerformanceFrequency(&large_int_resolution)) {
+        if(QueryPerformanceFrequency(&large_int_resolution))
+        {
             w32_state.microsecond_resolution = large_int_resolution.QuadPart;
         }
     }
@@ -2188,7 +2241,6 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
     }
 
     // extract arguments
-    // NOTE(fbt): we technically leak memory here.
     Arena *args_arena = arena_alloc(.reserve_size = Megabytes(1), .commit_size = Kilobytes(32));
     char **argv = push_array(args_arena, char *, argc);
     for (int i = 0; i < argc; i++)
@@ -2216,7 +2268,6 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
         }
         argv[i] = (char *)arg8.str;
     }
-
 
     // Set up thread context
     TCTX *tctx = tctx_alloc();
@@ -2247,14 +2298,6 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
             String8 name8 = str8_from_16(scratch.arena, str16(buffer, length));
             info->binary_file_path = str8_copy(arena, name8);
             info->binary_path = str8_chop_last_slash(info->binary_file_path);
-            // parse command line
-            String8_List command_line_argument_strings = {0};
-            {
-                for EachIndex(idx, argc) {
-                        str8_list_push(scratch.arena, &command_line_argument_strings, str8_cstring(argv[idx]));
-                    }
-            }
-            info->cmdline = cmd_line_from_string_list(w32_state.arena, command_line_argument_strings);
             
             scratch_end(scratch);
         }
@@ -2298,21 +2341,43 @@ w32_setup_common_to_processes_and_libraries(bool32 large_pages_allowed, int argc
     InitializeCriticalSection(&w32_state.entity_mutex);
     w32_state.entity_arena = arena_alloc();
 
-    return &w32_state.process_info.cmdline;
+    // call into "real" entry point
+    main_thread_base_entry_point(argc, argv);
 }
 
 internal void
-w32_entry_point_caller(int argc, WCHAR **wargv)
+w32_library_load_point_caller(void)
 {
-    SetUnhandledExceptionFilter(&win32_exception_filter);
+    // Dynamically load windows functions which are not garuanteed in all SDKs
+    {
+#define X(n) w32_##n##_func = (void*)GetProcAddress(module, Stringify(n));
+        HMODULE module;
+        module = LoadLibraryA("kernel32.dll");
+        W32_KERNEL32_EXT_XLIST
+        FreeLibrary(module);
+
+        module = LoadLibraryA("kernelbase.dll");
+        W32_KERNELBASE_EXT_XLIST
+        FreeLibrary(module);
+
+        if(w32_InitializeSynchronizationBarrier_func == 0)
+        {
+            w32_DeleteSynchronizationBarrier_func = 0;
+            w32_EnterSynchronizationBarrier_func = 0;
+        }
+
+        #undef X
+    }
 
     // Try to allow large pages if we can
     bool32 large_pages_allowed = 0;
     {
         HANDLE token;
-        if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY, &token)) {
+        if(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY, &token))
+        {
             LUID luid;
-            if (LookupPrivilegeValue(0, SE_LOCK_MEMORY_NAME, &luid)) {
+            if(LookupPrivilegeValue(0, SE_LOCK_MEMORY_NAME, &luid))
+            {
                 TOKEN_PRIVILEGES priv;
                 priv.PrivilegeCount = 1;
                 priv.Privileges[0].Luid = luid;
@@ -2335,35 +2400,144 @@ w32_entry_point_caller(int argc, WCHAR **wargv)
         closesocket(Sock);
     }
 
-    Cmd_Line *cmdline = w32_setup_common_to_processes_and_libraries(large_pages_allowed, argc, wargv);
+    
+    // Get system info
+    SYSTEM_INFO sysinfo = {0};
+    GetSystemInfo(&sysinfo);
 
-    // call into "real" entry point
-    main_thread_base_entry_point(cmdline);
-}
-
-internal void
-w32_library_load_point_caller(void)
-{
-    // we have to do some mucking about here to get the
-    // executable name as the first argumentof wargv.
-    WCHAR command_line[1024] = {0};
-    GetModuleFileNameW(0, command_line, ArrayCount(command_line));
-    u64 size = wcslen(command_line);
-    int argc = 0;
-    WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &argc);
-
-    for(int i = 1; i < argc; i += 1) // @hack: we currently assume that the first value of 'args' is the executable name.
+    // Set up non-dynamically-alloc'd state
+    //
+    // (we need to set up some basics before this layer can supply
+    // memory allocation primitives)
     {
-        wcscat_s(command_line, _countof(command_line), L" ");
-        size += 1;
-        wcscat_s(command_line, _countof(command_line), args[i]);
-        size += wcslen(args[i]);
+        w32_state.microsecond_resolution = 1;
+        LARGE_INTEGER large_int_resolution;
+        if (QueryPerformanceFrequency(&large_int_resolution)) {
+            w32_state.microsecond_resolution = large_int_resolution.QuadPart;
+        }
+    }
+    {
+        MEMORYSTATUSEX memory = { .dwLength = sizeof(memory) };
+        GlobalMemoryStatusEx(&memory);
+
+        System_Info *info = &w32_state.system_info;
+        info->logical_processor_count  = (u64)sysinfo.dwNumberOfProcessors;
+        info->page_size                = sysinfo.dwPageSize;
+        info->large_page_size          = GetLargePageMinimum();
+        info->allocation_granularity   = sysinfo.dwAllocationGranularity;
+        info->physical_memory_size     = memory.ullTotalPhys;
+    }
+    {
+        Process_Info *info = &w32_state.process_info;
+        info->large_pages_allowed = large_pages_allowed;
+        info->pid                 = GetCurrentProcessId();
     }
 
-    WCHAR **wargv = CommandLineToArgvW(command_line, &argc);
-    w32_setup_common_to_processes_and_libraries(0, argc, wargv); // @Cleanup: this is currently really ugly and we should separate logic back out into independent functions for processes and libraries. They fundamentally need to do different things.
+    // extract arguments
+    int argc = 0;
+    WCHAR **wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    
+    Arena *args_arena = arena_alloc(.reserve_size = Megabytes(1), .commit_size = Kilobytes(32));
+    char **argv = push_array(args_arena, char *, argc);
+    for (int i = 0; i < argc; i++)
+    {
+        String16 arg16 = str16_cstring((u16 *)wargv[i]);
+        String8 arg8 = str8_from_16(args_arena, arg16);
+        if (str8_match(arg8, str8_lit("--quiet"), StringMatchFlag_CaseInsensitive) ||
+            str8_match(arg8, str8_lit("-quit"), StringMatchFlag_CaseInsensitive))
+        {
+            win32_g_is_quiet = true;
+        }
 
-    library_base_entry_point_on_load();
+        if (str8_match(arg8, str8_lit("--large_pages"), StringMatchFlag_CaseInsensitive) ||
+            str8_match(arg8, str8_lit("-large_pages"), StringMatchFlag_CaseInsensitive))
+        {
+            arena_default_flags        = ArenaFlag_LargePages;
+            arena_default_reserve_size = Max(Megabytes(64), w32_state.system_info.large_page_size);
+            arena_default_commit_size  = arena_default_reserve_size;
+        }
+
+        if (str8_match(arg8, str8_lit("--gen_crash_dump"), StringMatchFlag_CaseInsensitive) ||
+            str8_match(arg8, str8_lit("-gen_crash_dump"), StringMatchFlag_CaseInsensitive))
+        {
+            win32_g_gen_dump = true;
+        }
+        argv[i] = (char *)arg8.str;
+    }
+
+    // Set up thread context
+    TCTX *tctx = tctx_alloc();
+    tctx_select(tctx);
+
+    // Set up dynamically alloc'd state
+    Arena *arena = arena_alloc();
+    {
+        w32_state.arena = arena;
+        {
+            System_Info *info = &w32_state.system_info;
+            u8 buffer[MAX_COMPUTERNAME_LENGTH + 1] = {0};
+            DWORD size = MAX_COMPUTERNAME_LENGTH + 1;
+            if (GetComputerNameA((char *)buffer, &size))
+            {
+                info->machine_name = str8_copy(arena, str8(buffer, size));
+            }
+        }
+    }
+
+    {
+        Process_Info *info = &w32_state.process_info;
+        {
+            Temp scratch = scratch_begin(0, 0);
+            DWORD size = Kilobytes(32);
+            u16 *buffer = push_array_no_zero(scratch.arena, u16, size);
+            DWORD length = GetModuleFileNameW(0, (WCHAR *)buffer, size);
+            String8 name8 = str8_from_16(scratch.arena, str16(buffer, length));
+            info->binary_file_path = str8_copy(arena, name8);
+            info->binary_path = str8_chop_last_slash(info->binary_file_path);
+            
+            scratch_end(scratch);
+        }
+        info->initial_path = get_current_path(arena);
+        {
+            Temp scratch = scratch_begin(0, 0);
+            u64 size = Kilobytes(32);
+            u16 *buffer = push_array_no_zero(scratch.arena, u16, size);
+            if (SUCCEEDED(SHGetFolderPathW(0, CSIDL_APPDATA, 0, 0, (WCHAR *)buffer)))
+            {
+                info->user_program_config_data_path = str8_from_16(arena, str16_cstring(buffer));
+                info->user_program_cache_data_path = info->user_program_logs_data_path = info->user_program_config_data_path;
+            }
+            scratch_end(scratch);
+        }
+        
+        {
+            WCHAR *this_proc_env = GetEnvironmentStringsW();
+            u64 start_idx = 0;
+            for (u64 idx = 0;; idx += 1)
+            {
+                if (this_proc_env[idx] == 0)
+                {
+                    if (start_idx == idx)
+                    {
+                        break;
+                    }
+                    else
+                    {
+                        String16 string16 = str16((u16 *)this_proc_env + start_idx, idx - start_idx);
+                        String8 string = str8_from_16(arena, string16);
+                        str8_list_push(arena, &info->environment, string);
+                        start_idx = idx + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Set up entity storage
+    InitializeCriticalSection(&w32_state.entity_mutex);
+    w32_state.entity_arena = arena_alloc();
+
+    library_base_entry_point_on_load(argc, argv);
 }
 
 internal void
@@ -2398,7 +2572,7 @@ BOOL DllMain(HINSTANCE hInstance, DWORD fdwReason, LPVOID lpvReserved)
 // Process entry point functions
 
 // stub out library entry/exit points
-internal void library_load_point(void)   {}
+internal void library_load_point(Cmd_Line *cmdline)   {}
 internal void library_unload_point(void) {}
 
 # if BUILD_CONSOLE_INTERFACE

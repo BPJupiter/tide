@@ -26,6 +26,9 @@ struct TL_State
     // basic
     Arena *arena;
 
+    // dll
+    String8 dll;
+
     // ctrl -> user event ring buffer
     String8 c2u_memory_id;
     M_Event_Queue *c2u_queue;
@@ -43,7 +46,7 @@ global TL_State *tl_state = 0;
 ////////////////////
 // Top-Level Load Point
 
-internal void tl_load_point(void);
+internal void tl_load_point(Cmd_Line *cmdline);
 internal void tl_unload_point(void);
 
 #endif // TIDELIB_CORE_H

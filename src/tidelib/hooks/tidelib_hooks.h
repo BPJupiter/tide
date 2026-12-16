@@ -5,6 +5,11 @@
 #define TIDELIB_HOOKS_H
 
 //////////////////////
+// Platform Layer Helpers
+
+internal String8 tl_append_command_line_with_tide_attributes(Arena *arena, String8 command_line);
+
+//////////////////////
 // Generated Code
 
 #include "generated/tidelib_hooks.meta.h"

@@ -20,7 +20,6 @@ struct Process_Info {
     String8 binary_file_path;
     String8 binary_path;
     String8 initial_path;
-    Cmd_Line cmdline;
     String8 user_program_config_data_path;
     String8 user_program_cache_data_path;
     String8 user_program_logs_data_path;

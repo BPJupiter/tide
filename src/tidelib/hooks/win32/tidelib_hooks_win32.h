@@ -15,4 +15,10 @@
 internal NET_Endpoint tl_w32_endpoint_from_sockaddr(const SOCKADDR *addr);
 internal NET_Protocol tl_w32_protocol_from_socket(SOCKET s);
 
+/////////////////////
+// Thread Creation Helpers
+internal DWORD WINAPI tl_w32_proxy__start_routine(LPVOID lpParam);
+
+
+
 #endif // TIDELIB_HOOKS_WIN32_H
