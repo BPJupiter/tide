@@ -20,6 +20,10 @@ M_NetworkFunctionKind_Win32recv,
 M_NetworkFunctionKind_Win32recvfrom,
 M_NetworkFunctionKind_Win32WSARecv,
 M_NetworkFunctionKind_Win32WSARecvFrom,
+M_NetworkFunctionKind_Win32getaddrinfo,
+M_NetworkFunctionKind_Win32GetAddrInfoW,
+M_NetworkFunctionKind_Win32GetAddrInfoExA,
+M_NetworkFunctionKind_Win32GetAddrInfoExW,
 M_NetworkFunctionKind_Linuxsend,
 M_NetworkFunctionKind_Linuxrecv,
 M_NetworkFunctionKind_COUNT,
@@ -27,7 +31,7 @@ M_NetworkFunctionKind_COUNT,
 
 internal String8 m_string_from_network_function_kind(M_NetworkFunctionKind v);
 C_LINKAGE_BEGIN
-extern OperatingSystem m_network_function_kind_os_table[11];
+extern OperatingSystem m_network_function_kind_os_table[15];
 
 C_LINKAGE_END
 

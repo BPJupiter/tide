@@ -7,7 +7,7 @@
 //- GENERATED CODE
 
 C_LINKAGE_BEGIN
-TL_HookKind tl_network_function_kind_hook_kind_table[11] =
+TL_HookKind tl_network_function_kind_hook_kind_table[15] =
 {
 TL_HookKind_Null,
 TL_HookKind_Send,
@@ -18,6 +18,10 @@ TL_HookKind_Recv,
 TL_HookKind_Recv,
 TL_HookKind_Recv,
 TL_HookKind_Recv,
+TL_HookKind_Send,
+TL_HookKind_Send,
+TL_HookKind_Send,
+TL_HookKind_Send,
 TL_HookKind_Send,
 TL_HookKind_Recv,
 };

@@ -18,6 +18,10 @@ X(tl_w32_true__recv, tl_w32_hook__recv)\
 X(tl_w32_true__recvfrom, tl_w32_hook__recvfrom)\
 X(tl_w32_true__WSARecv, tl_w32_hook__WSARecv)\
 X(tl_w32_true__WSARecvFrom, tl_w32_hook__WSARecvFrom)\
+X(tl_w32_true__getaddrinfo, tl_w32_hook__getaddrinfo)\
+X(tl_w32_true__GetAddrInfoW, tl_w32_hook__GetAddrInfoW)\
+X(tl_w32_true__GetAddrInfoExA, tl_w32_hook__GetAddrInfoExA)\
+X(tl_w32_true__GetAddrInfoExW, tl_w32_hook__GetAddrInfoExW)\
 X(tl_w32_true__CreateProcessA, tl_w32_hook__CreateProcessA)\
 X(tl_w32_true__CreateProcessW, tl_w32_hook__CreateProcessW)\
 X(tl_w32_true__CreateProcessAsUserA, tl_w32_hook__CreateProcessAsUserA)\
@@ -36,6 +40,10 @@ global W32_recv_Type *tl_w32_true__recv = recv;
 global W32_recvfrom_Type *tl_w32_true__recvfrom = recvfrom;
 global W32_WSARecv_Type *tl_w32_true__WSARecv = WSARecv;
 global W32_WSARecvFrom_Type *tl_w32_true__WSARecvFrom = WSARecvFrom;
+global W32_getaddrinfo_Type *tl_w32_true__getaddrinfo = getaddrinfo;
+global W32_GetAddrInfoW_Type *tl_w32_true__GetAddrInfoW = GetAddrInfoW;
+global W32_GetAddrInfoExA_Type *tl_w32_true__GetAddrInfoExA = GetAddrInfoExA;
+global W32_GetAddrInfoExW_Type *tl_w32_true__GetAddrInfoExW = GetAddrInfoExW;
 global W32_CreateProcessA_Type *tl_w32_true__CreateProcessA = CreateProcessA;
 global W32_CreateProcessW_Type *tl_w32_true__CreateProcessW = CreateProcessW;
 global W32_CreateProcessAsUserA_Type *tl_w32_true__CreateProcessAsUserA = CreateProcessAsUserA;
@@ -53,6 +61,10 @@ internal int tl_w32_hook__recv(SOCKET s, char *buf, int len, int flags);
 internal int tl_w32_hook__recvfrom(SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen);
 internal int tl_w32_hook__WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
 internal int tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
+internal INT tl_w32_hook__getaddrinfo(PCSTR pNodeName, PCSTR pServiceName, const ADDRINFOA *pHints, PADDRINFOA *ppResult);
+internal INT tl_w32_hook__GetAddrInfoW(PCWSTR pNodeName, PCWSTR pServiceName, const ADDRINFOW *pHints, PADDRINFOW *ppResult);
+internal INT tl_w32_hook__GetAddrInfoExA(PCSTR pName, PCSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXA *hints, PADDRINFOEXA *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle);
+internal INT tl_w32_hook__GetAddrInfoExW(PCWSTR pName, PCWSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXW *hints, PADDRINFOEXW *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle);
 internal BOOL tl_w32_hook__CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
 internal BOOL tl_w32_hook__CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
 internal BOOL tl_w32_hook__CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory, LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);

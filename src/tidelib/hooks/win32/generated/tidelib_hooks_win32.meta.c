@@ -19,5 +19,9 @@ else if(str8_match(hook_name, s("tl_w32_hook__recv"), 0)) { result = M_NetworkFu
 else if(str8_match(hook_name, s("tl_w32_hook__recvfrom"), 0)) { result = M_NetworkFunctionKind_Win32recvfrom; }
 else if(str8_match(hook_name, s("tl_w32_hook__WSARecv"), 0)) { result = M_NetworkFunctionKind_Win32WSARecv; }
 else if(str8_match(hook_name, s("tl_w32_hook__WSARecvFrom"), 0)) { result = M_NetworkFunctionKind_Win32WSARecvFrom; }
+else if(str8_match(hook_name, s("tl_w32_hook__getaddrinfo"), 0)) { result = M_NetworkFunctionKind_Win32getaddrinfo; }
+else if(str8_match(hook_name, s("tl_w32_hook__GetAddrInfoW"), 0)) { result = M_NetworkFunctionKind_Win32GetAddrInfoW; }
+else if(str8_match(hook_name, s("tl_w32_hook__GetAddrInfoExA"), 0)) { result = M_NetworkFunctionKind_Win32GetAddrInfoExA; }
+else if(str8_match(hook_name, s("tl_w32_hook__GetAddrInfoExW"), 0)) { result = M_NetworkFunctionKind_Win32GetAddrInfoExW; }
 return result;
 }

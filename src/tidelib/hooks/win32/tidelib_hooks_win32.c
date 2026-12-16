@@ -640,3 +640,41 @@ tl_w32_hook__WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDW
     scratch_end(scratch);
     return result;
 }
+
+// dns
+
+internal INT
+tl_w32_hook__getaddrinfo(PCSTR pNodeName, PCSTR pServiceName, const ADDRINFOA *pHints, PADDRINFOA *ppResult)
+{
+    INT result = tl_w32_true__getaddrinfo(pNodeName, pServiceName, pHints, ppResult);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
+    return result;
+}
+
+internal INT
+tl_w32_hook__GetAddrInfoW(PCWSTR pNodeName, PCWSTR pServiceName, const ADDRINFOW *pHints, PADDRINFOW *ppResult)
+{
+    INT result = tl_w32_true__GetAddrInfoW(pNodeName, pServiceName, pHints, ppResult);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
+    return result;
+}
+
+internal INT
+tl_w32_hook__GetAddrInfoExA(PCSTR pName, PCSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXA *hints, PADDRINFOEXA *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle)
+{
+    INT result = tl_w32_true__GetAddrInfoExA(pName, pServiceName, dwNameSpace, lpNspId,
+                                             hints, ppResult, timeout, lpOverlapped,
+                                             lpCompletionRoutine, lpNameHandle);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
+    return result;
+}
+
+internal INT
+tl_w32_hook__GetAddrInfoExW(PCWSTR pName, PCWSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXW *hints, PADDRINFOEXW *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle)
+{
+    INT result = tl_w32_true__GetAddrInfoExW(pName, pServiceName, dwNameSpace, lpNspId,
+                                             hints, ppResult, timeout, lpOverlapped,
+                                             lpCompletionRoutine, lpNameHandle);
+    sh_message(0, s("TIDELIB"), s(this_function_name));
+    return result;
+}

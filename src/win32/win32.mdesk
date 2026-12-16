@@ -36,15 +36,15 @@ W32_NetworkFunctionTable:
 //    {connect                             foo             foo                                           }
 //    {WSAConnect                          foo             foo                                           }
 //    
-    {send                 Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                                                             }
-    {sendto               Send     int  "SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen"                                                                                                                                              }
-    {WSASend              Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                       }
-    {WSASendTo            Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"     }
+    {send                 Send     int  "SOCKET s, const char *buf, int len, int flags"                                                                                                                                                                                                                        }
+    {sendto               Send     int  "SOCKET s, const char *buf, int len, int flags, const SOCKADDR *to, int tolen"                                                                                                                                                                                         }
+    {WSASend              Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                                                                  }
+    {WSASendTo            Send     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent, DWORD dwFlags, const SOCKADDR *lpTo, int iToLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                                }
     
-    {recv                 Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                                                   }
-    {recvfrom             Recv     int  "SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen"                                                                                                                                                     }
-    {WSARecv              Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                    }
-    {WSARecvFrom          Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine" }
+    {recv                 Recv     int  "SOCKET s, char *buf, int len, int flags"                                                                                                                                                                                                                              }
+    {recvfrom             Recv     int  "SOCKET s, char *buf, int len, int flags, SOCKADDR *from, int *fromlen"                                                                                                                                                                                                }
+    {WSARecv              Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                                                               }
+    {WSARecvFrom          Recv     int  "SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd, LPDWORD lpFlags, SOCKADDR *lpFrom, LPINT lpFromLen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine"                                            }
 //
 //    {socket                              foo             foo                                           }
 //    {WSASocketA                          foo             foo                                           }
@@ -53,10 +53,10 @@ W32_NetworkFunctionTable:
 //    {bind                                foo             foo                                           }
 //    {closesocket                         foo             foo                                           }
 //    
-//    {freeaddrinfo                        foo             foo                                           }
-//    {FreeAddrInfoEx                      foo             foo                                           }
-//    {getaddrinfo                         foo             foo                                           }
-//    {GetAddrInfoExA                      foo             foo                                           }
+    {getaddrinfo          Send     INT  "PCSTR pNodeName, PCSTR pServiceName, const ADDRINFOA *pHints, PADDRINFOA *ppResult"                                                                                                                                                                                   }
+    {GetAddrInfoW         Send     INT  "PCWSTR pNodeName, PCWSTR pServiceName, const ADDRINFOW *pHints, PADDRINFOW *ppResult"                                                                                                                                                                                 }
+    {GetAddrInfoExA       Send     INT  "PCSTR pName, PCSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXA *hints, PADDRINFOEXA *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle"              }
+    {GetAddrInfoExW       Send     INT  "PCWSTR pName, PCWSTR pServiceName, DWORD dwNameSpace, LPGUID lpNspId, const ADDRINFOEXW *hints, PADDRINFOEXW *ppResult, struct timeval *timeout, LPOVERLAPPED lpOverlapped, LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine, LPHANDLE lpNameHandle"            }
 //    
 //    {listen                              foo             foo                                           }
 }

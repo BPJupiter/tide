@@ -7,9 +7,13 @@
 //- GENERATED CODE
 
 C_LINKAGE_BEGIN
-OperatingSystem m_network_function_kind_os_table[11] =
+OperatingSystem m_network_function_kind_os_table[15] =
 {
 OperatingSystem_Null,
+OperatingSystem_Windows,
+OperatingSystem_Windows,
+OperatingSystem_Windows,
+OperatingSystem_Windows,
 OperatingSystem_Windows,
 OperatingSystem_Windows,
 OperatingSystem_Windows,
@@ -39,6 +43,10 @@ case M_NetworkFunctionKind_Win32recv:{result = str8_lit("recv");}break;
 case M_NetworkFunctionKind_Win32recvfrom:{result = str8_lit("recvfrom");}break;
 case M_NetworkFunctionKind_Win32WSARecv:{result = str8_lit("WSARecv");}break;
 case M_NetworkFunctionKind_Win32WSARecvFrom:{result = str8_lit("WSARecvFrom");}break;
+case M_NetworkFunctionKind_Win32getaddrinfo:{result = str8_lit("getaddrinfo");}break;
+case M_NetworkFunctionKind_Win32GetAddrInfoW:{result = str8_lit("GetAddrInfoW");}break;
+case M_NetworkFunctionKind_Win32GetAddrInfoExA:{result = str8_lit("GetAddrInfoExA");}break;
+case M_NetworkFunctionKind_Win32GetAddrInfoExW:{result = str8_lit("GetAddrInfoExW");}break;
 case M_NetworkFunctionKind_Linuxsend:{result = str8_lit("send");}break;
 case M_NetworkFunctionKind_Linuxrecv:{result = str8_lit("recv");}break;
 }

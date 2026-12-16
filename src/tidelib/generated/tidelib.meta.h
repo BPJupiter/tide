@@ -18,7 +18,7 @@ TL_HookKind_COUNT,
 } TL_HookKind;
 
 C_LINKAGE_BEGIN
-extern TL_HookKind tl_network_function_kind_hook_kind_table[11];
+extern TL_HookKind tl_network_function_kind_hook_kind_table[15];
 
 C_LINKAGE_END
 
