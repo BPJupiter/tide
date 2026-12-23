@@ -647,7 +647,7 @@ internal INT
 tl_w32_hook__getaddrinfo(PCSTR pNodeName, PCSTR pServiceName, const ADDRINFOA *pHints, PADDRINFOA *ppResult)
 {
     INT result = tl_w32_true__getaddrinfo(pNodeName, pServiceName, pHints, ppResult);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
+    //sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
@@ -655,7 +655,7 @@ internal INT
 tl_w32_hook__GetAddrInfoW(PCWSTR pNodeName, PCWSTR pServiceName, const ADDRINFOW *pHints, PADDRINFOW *ppResult)
 {
     INT result = tl_w32_true__GetAddrInfoW(pNodeName, pServiceName, pHints, ppResult);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
+    //sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
@@ -665,7 +665,7 @@ tl_w32_hook__GetAddrInfoExA(PCSTR pName, PCSTR pServiceName, DWORD dwNameSpace, 
     INT result = tl_w32_true__GetAddrInfoExA(pName, pServiceName, dwNameSpace, lpNspId,
                                              hints, ppResult, timeout, lpOverlapped,
                                              lpCompletionRoutine, lpNameHandle);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
+    //sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }
 
@@ -675,6 +675,6 @@ tl_w32_hook__GetAddrInfoExW(PCWSTR pName, PCWSTR pServiceName, DWORD dwNameSpace
     INT result = tl_w32_true__GetAddrInfoExW(pName, pServiceName, dwNameSpace, lpNspId,
                                              hints, ppResult, timeout, lpOverlapped,
                                              lpCompletionRoutine, lpNameHandle);
-    sh_message(0, s("TIDELIB"), s(this_function_name));
+    //sh_message(0, s("TIDELIB"), s(this_function_name));
     return result;
 }

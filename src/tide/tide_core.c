@@ -36,7 +36,9 @@ ti_init(Cmd_Line *cmdline)
     ti_state->dll = cmd_line_string(cmdline, s("tidelib_dll"));
     if(!cmd_line_has_flag(cmdline, s("tidelib_dll")))
     {
-        ti_state->dll = s("P:/tide/build/tidelib.dll");
+        String8 exe_folder = str8_chop_last_slash(get_process_info()->binary_file_path);
+        String8 dll_folder = path_normalized_from_string(scratch.arena, exe_folder);
+        ti_state->dll = str8_cat(dll_folder, s("/tidelib.dll"));
     }
     
     // create suspended child process
